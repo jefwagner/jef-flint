@@ -24,16 +24,17 @@ translates.
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
 core crate works (232 tests) but has two known containment bugs, at the top
 of `backlog.md`. There is no Python binding yet and nothing is released.
-Next: rename the core crate to `jef-flint`, then make `import jef_flint` work
-and bind the scalar type (`todo.md`). Arrays in Python come after that.
+Next: make `import jef_flint` work, then bind the scalar type (`todo.md`).
+Arrays in Python come after that.
 
 ## System layout
 
-- `Cargo.toml`, `Cargo.lock` — the workspace (`members = ["flint-simd"]`).
+- `Cargo.toml`, `Cargo.lock` — the workspace (one member,
+  `crates/jef-flint`).
 - `rust-toolchain.toml` — pins `nightly-2026-06-26`.
-- `flint-simd/` — the core crate (package and library name `flint`); see Rust
-  crate conventions below. `notes.md` holds its design notes and TODO list,
-  `README.md` explains what a flint is.
+- `crates/jef-flint/` — the core crate (package `jef-flint`, library
+  `jef_flint`); see Rust crate conventions below. `notes.md` holds its design
+  notes and TODO list, `README.md` explains what a flint is.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
 - `.devcontainer/` — the agent container, with pi and Claude Code. Generated
@@ -48,9 +49,8 @@ and bind the scalar type (`todo.md`). Arrays in Python come after that.
 - `CLAUDE.md` — imports this file for Claude Code.
 - `todo.md`, `backlog.md`, `changelog.md` — planning and history.
 
-Planned layout (`notes/decisions.md`, 10): `crates/jef-flint/` (the core),
-`crates/jef-flint-py/` (the binding), `python/jef_flint/` (the Python
-package).
+Still to come (`notes/decisions.md`, 10): `crates/jef-flint-py/` (the
+binding) and `python/jef_flint/` (the Python package).
 
 ## Build and test
 
@@ -81,7 +81,7 @@ Python: supported versions will be 3.11 and later. The image has uv Pythons
 3.11–3.14. It also has a system Python 3.12 (`/usr/bin/python3`): don't build
 against it; use `uv venv -p`.
 
-## Rust crate conventions (`flint-simd`)
+## Rust crate conventions (`crates/jef-flint`)
 
 **Types.** `Flint<T>` is a lower/upper bound pair (`lb`, `ub`) for `f32`/`f64`.
 Arrays use a struct-of-arrays layout (separate `lb` and `ub` arrays) so the

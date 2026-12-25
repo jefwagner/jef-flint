@@ -21,7 +21,7 @@ all on `agent/2026-12-25-first-binding`, off `dev`.
     - overflow: `1e308*10.0` gives `[inf, inf]`, but the exact 1e309 is finite.
   - No crate changes.
 
-- [ ] **2. The core crate is `jef-flint`**, so that its name and place are
+- [x] **2. The core crate is `jef-flint`**, so that its name and place are
   settled before anything depends on it.
   - `git mv flint-simd crates/jef-flint`; package `flint` becomes `jef-flint`
     (library `jef_flint`), version `0.1.0`, `publish = false`. Update paths

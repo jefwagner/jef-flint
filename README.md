@@ -15,7 +15,8 @@ when their intervals overlap, meaning they could be the same number, and one
 is less than another only when the intervals don't overlap. With flints,
 `flint(0.2)*3 == flint(0.6)` is true.
 
-[`flint-simd/README.md`](flint-simd/README.md) explains the idea at length.
+[`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
+idea at length.
 
 **Known gaps:** the exact answer can fall outside the bounds in two cases:
 dividing by an interval that contains zero, and overflow. Both are at the top
