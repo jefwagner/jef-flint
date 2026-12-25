@@ -1,0 +1,6 @@
+*.so
+.pi-sessions/
+.venv/
+__pycache__/
+notes/from-control/
+target/

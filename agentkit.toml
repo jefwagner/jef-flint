@@ -1,0 +1,7 @@
+name = "jef-flint"
+profile = "project"
+agents = ["pi", "claude"]
+unsupervised = true
+wiki = true
+extras = ["rust", "gh"]
+vscode_extensions = ["tamasfe.even-better-toml", "ms-python.python"]
