@@ -22,10 +22,11 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (232 tests) but has two known containment bugs, at the top
-of `backlog.md`. `import jef_flint` works on Python 3.11–3.14 but offers only
-`__version__`, and nothing is released. Next: bind the scalar type
-(`todo.md`). Arrays in Python come after that.
+core crate works (233 tests) but has two known containment bugs and a
+printing bug, at the top of `backlog.md`. From Python (3.11 and later),
+`jef_flint.flint` is an immutable scalar with `+ - * /`, negation and
+comparison (73 tests). Nothing is released. Next: fix the core bugs, then
+design arrays and numpy conversion, in control.
 
 ## System layout
 
@@ -41,7 +42,9 @@ of `backlog.md`. `import jef_flint` works on Python 3.11–3.14 but offers only
   binary would have to link to libpython.
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
-- `tests/` — the pytest suite, which tests the binding.
+- `tests/` — the pytest suite, which tests the binding: `test_import.py`
+  (version) and `test_scalar.py` (`flint`; three strict `xfail`s for known
+  core bugs).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -52,7 +55,9 @@ of `backlog.md`. `import jef_flint` works on Python 3.11–3.14 but offers only
   `Dockerfile.local` is this repo's own, appended to the rendered
   `Dockerfile`: it bakes in the pinned nightly and uv Pythons 3.11–3.14.
 - `notes/` — lasting knowledge; `notes/decisions.md` holds the decisions this
-  repo started from. `notes/from-control/` is gitignored: **never commit it.**
+  repo started from, `notes/first-binding.md` what the scalar binding showed
+  about the core and how it differs from numpy-flint. `notes/from-control/`
+  is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
 - `todo.md`, `backlog.md`, `changelog.md` — planning and history.
@@ -72,7 +77,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 232 passed, all in the core
+cargo test --workspace     # 233 passed, all in the core
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -94,7 +99,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 3 passed; rebuilds first if a Rust source changed
+uv run pytest              # 70 passed, 3 xfailed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 

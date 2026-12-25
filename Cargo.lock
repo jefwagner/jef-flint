@@ -26,6 +26,7 @@ dependencies = [
 name = "jef-flint-py"
 version = "0.1.0"
 dependencies = [
+ "jef-flint",
  "pyo3",
 ]
 

@@ -3,8 +3,17 @@
 Rounded floating-point intervals, or *flints*, in Rust with SIMD, on the way
 to a Python package.
 
-**Not released yet.** The Rust crate works; the Python package, `jef_flint`,
-is being built. Nothing is on PyPI or crates.io.
+**Not released yet.** The Rust crate works, and the Python package,
+`jef_flint`, has a scalar type; arrays come next. Nothing is on PyPI or
+crates.io.
+
+```python
+>>> from jef_flint import flint
+>>> 0.2*3 == 0.6
+False
+>>> flint(0.2)*3 == flint(0.6)
+True
+```
 
 ## What is a flint?
 
@@ -39,7 +48,8 @@ jef-flint needs **nightly Rust**, because it uses `std::simd`
 installs it when needed.
 
 ```sh
-cargo test
+cargo test                 # the Rust crate
+uv run pytest              # the Python package; needs uv
 ```
 
 ## License

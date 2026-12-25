@@ -41,7 +41,7 @@ all on `agent/2026-12-25-first-binding`, off `dev`.
     `cargo test --workspace` passes, new code is fmt- and clippy-clean, and
     the commands are in `AGENTS.md`.
 
-- [ ] **4. `jef_flint.flint` is an immutable scalar type** over the core's
+- [x] **4. `jef_flint.flint` is an immutable scalar type** over the core's
   `Flint<f64>`, so that `flint(0.2)*3 == flint(0.6)` in Python.
   - Core: public `lb()` and `ub()` accessors on `Flint<T>`, with a Rust test.
     The binding can't read the bounds without them.
