@@ -23,18 +23,26 @@ translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
 core crate works (232 tests) but has two known containment bugs, at the top
-of `backlog.md`. There is no Python binding yet and nothing is released.
-Next: make `import jef_flint` work, then bind the scalar type (`todo.md`).
-Arrays in Python come after that.
+of `backlog.md`. `import jef_flint` works on Python 3.11–3.14 but offers only
+`__version__`, and nothing is released. Next: bind the scalar type
+(`todo.md`). Arrays in Python come after that.
 
 ## System layout
 
-- `Cargo.toml`, `Cargo.lock` — the workspace (one member,
-  `crates/jef-flint`).
+- `Cargo.toml`, `Cargo.lock` — the workspace. `Cargo.toml` holds the one
+  version number: both crates and the Python package take it from there.
 - `rust-toolchain.toml` — pins `nightly-2026-06-26`.
 - `crates/jef-flint/` — the core crate (package `jef-flint`, library
   `jef_flint`); see Rust crate conventions below. `notes.md` holds its design
   notes and TODO list, `README.md` explains what a flint is.
+- `crates/jef-flint-py/` — the binding crate (PyO3, abi3 for Python 3.11 and
+  later), which builds the module `jef_flint._jef_flint`. It only translates;
+  interval logic goes in the core. It has no Rust tests, because a test
+  binary would have to link to libpython.
+- `python/jef_flint/` — the Python package, which re-exports the compiled
+  module. Development builds put the `.so` here (gitignored).
+- `tests/` — the pytest suite, which tests the binding.
+- `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
 - `.devcontainer/` — the agent container, with pi and Claude Code. Generated
@@ -49,9 +57,6 @@ Arrays in Python come after that.
 - `CLAUDE.md` — imports this file for Claude Code.
 - `todo.md`, `backlog.md`, `changelog.md` — planning and history.
 
-Still to come (`notes/decisions.md`, 10): `crates/jef-flint-py/` (the
-binding) and `python/jef_flint/` (the Python package).
-
 ## Build and test
 
 Free to run without asking (read-only checks). Checked in the container on
@@ -64,12 +69,14 @@ toolchain bump changes `rust-toolchain.toml` and `ARG RUST_NIGHTLY` in
 `.devcontainer/Dockerfile.local` together; jef then re-renders and rebuilds
 on the host.
 
+### Rust
+
 ```sh
-cargo test                 # 232 passed
+cargo test --workspace     # 232 passed, all in the core
 cargo test cmp::           # a subset, by test-path substring
-cargo clippy               # baseline: 6 warnings
-cargo fmt --check          # baseline: not fmt-clean
-cargo build / cargo check / cargo doc
+cargo clippy --workspace   # baseline: 6 warnings, all in the core
+cargo fmt --check -p jef-flint-py   # clean; the core is not
+cargo check / cargo doc
 ```
 
 Don't mix bulk reformatting or lint cleanups into unrelated changes. **The
@@ -77,9 +84,35 @@ rendered VS Code settings format Rust files on save**, and the core is not
 fmt-clean, so saving one of its files in the editor reformats it: check
 `git diff` before committing.
 
-Python: supported versions will be 3.11 and later. The image has uv Pythons
+New code is fmt-clean and clippy-clean.
+
+### Python
+
+Python 3.11 and later, from one abi3 wheel. The image has uv Pythons
 3.11–3.14. It also has a system Python 3.12 (`/usr/bin/python3`): don't build
-against it; use `uv venv -p`.
+against it; use `-p` as below.
+
+```sh
+uv sync -p 3.12            # .venv, with a development build of the module
+uv run pytest              # 3 passed; rebuilds first if a Rust source changed
+uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
+```
+
+If the version tests fail after the version goes *back* to one built before
+(a revert, or a branch switch), Cargo has reused a stale module. Rebuild it:
+`cargo clean --release -p jef-flint-py && touch Cargo.toml`.
+
+To check a wheel, install it in a clean venv for the oldest and the newest
+Python, and run the tests from outside the repo, so that they import the
+wheel and not `python/`:
+
+```sh
+t=$(mktemp -d) && mkdir $t/repo && cp -r Cargo.toml tests $t/repo
+for v in 3.11 3.14; do
+  uv venv -p $v $t/$v && uv pip install -p $t/$v target/wheels/*.whl pytest
+  (cd $t/repo && $t/$v/bin/python -m pytest -q tests)
+done
+```
 
 ## Rust crate conventions (`crates/jef-flint`)
 
@@ -167,7 +200,7 @@ What this repo adds:
   test, with builds and venvs kept to gitignored paths or a tmpdir.
 - **Unsupervised base branch:** `dev`. A run never pushes to `dev` or `main`:
   it pushes its `agent/<slug>` branch and jef merges the PR. The end-of-run
-  check is `cargo test`.
+  checks are `cargo test --workspace` and `uv run pytest`.
 - **Spend.** pi uses the lab-bot's spend-capped OpenRouter key; check it with
   `spend.py` as the unsupervised skills say. Claude Code runs on jef's plan,
   which is usage-capped rather than metered, so it has no `spend.py` meter.

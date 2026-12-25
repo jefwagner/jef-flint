@@ -29,7 +29,7 @@ all on `agent/2026-12-25-first-binding`, off `dev`.
   - Done when 232 tests pass, clippy still gives 6 warnings, and the diff is
     only moves and renames. No reformatting.
 
-- [ ] **3. `import jef_flint` works**, so that the path from Rust to Python is
+- [x] **3. `import jef_flint` works**, so that the path from Rust to Python is
   proven before the type is added.
   - `crates/jef-flint-py/` (PyO3, `publish = false`) builds
     `jef_flint._jef_flint`; `python/jef_flint/__init__.py`; `pyproject.toml`

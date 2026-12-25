@@ -1,0 +1,19 @@
+[package]
+name = "jef-flint-py"
+version.workspace = true
+edition = "2024"
+authors = ["Jef Wagner <jefwagner@gmail.com>"]
+license = "MIT"
+description = "Python binding for jef-flint"
+publish = false
+
+# No Rust tests here: a test binary would have to link to libpython. The
+# binding is tested from Python, in tests/.
+[lib]
+name = "_jef_flint"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
