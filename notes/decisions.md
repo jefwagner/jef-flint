@@ -1,0 +1,28 @@
+# Decisions
+
+What jef-flint started from. All were decided by jef on 2026-12-25, in
+control's `brief-2026-12-25-new-repo.md`. Don't reopen them without jef.
+
+1. **A new package, not numpy-flint 2.0.** `jef-flint` on PyPI and crates.io,
+   imported as `jef_flint`. Its array type is not a drop-in replacement for a
+   numpy dtype, and an API change that large justifies a new project.
+2. **Its own repo,** `jefwagner/jef-flint`, with flint-simd's history.
+3. **A pure-Rust core crate plus a thin maturin binding crate.** The interval
+   logic lives in the core; the binding only translates.
+4. **Nightly only** until `portable_simd` is stable. No stable fallback.
+5. **The first binding stops at the scalar.** It proves the path from Rust to
+   Python on the smallest useful type. Arrays and numpy conversion get their
+   own design session in control.
+6. **flint's `rust/` is deleted afterwards,** in flint, once the first binding
+   is done. Until then that copy is frozen: change the crate only here.
+7. **A public, MIT-licensed project,** like flint, with `main` for releases
+   and `dev` for work arriving by PR, both protected. All three modes of work
+   are allowed; the unsupervised base branch is `dev`.
+8. **Container:** pi and Claude, with the `rust` and `gh` extras and flint's
+   `Dockerfile.local` (the pinned nightly, uv Pythons 3.11–3.14).
+9. **Python 3.11 or later,** from one abi3 build (`abi3-py311`).
+10. **Layout:** `crates/jef-flint/` (the core), `crates/jef-flint-py/` (the
+    binding), `python/jef_flint/` (the Python package).
+11. **History:** the repo starts from flint-simd's own commits, hashes
+    unchanged, plus one commit holding flint's `rust/` as it was. The few
+    commits that touched `rust/` inside flint stay in flint.
