@@ -115,6 +115,18 @@ impl<'a, T> Flint<T> {
     }
 }
 
+impl<T: Copy> Flint<T> {
+    /// The lower bound of the interval
+    pub fn lb(&self) -> T {
+        self.lb
+    }
+
+    /// The upper bound of the interval
+    pub fn ub(&self) -> T {
+        self.ub
+    }
+}
+
 impl<'a, T> FlintRef<'a, T>
 where
     T: Copy,
@@ -222,6 +234,20 @@ impl<'a, T> FlintSoAMut<T> for FlintViewMut<'a, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_flint_bounds_accessors() {
+        let a = Flint {
+            lb: 1.0_f32,
+            ub: 2.0_f32,
+        };
+        assert_eq!((a.lb(), a.ub()), (1.0, 2.0));
+        let b = Flint {
+            lb: -2.0_f64,
+            ub: -1.0_f64,
+        };
+        assert_eq!((b.lb(), b.ub()), (-2.0, -1.0));
+    }
 
     #[test]
     fn simd_it_works() {

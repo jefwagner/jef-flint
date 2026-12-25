@@ -1,0 +1,37 @@
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[project]
+name = "jef-flint"
+description = "Rounded floating-point intervals, in Rust with SIMD"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jef Wagner" }]
+requires-python = ">=3.11"
+dynamic = ["version"] # maturin reads it from the binding crate
+dependencies = []
+
+[dependency-groups]
+dev = ["maturin>=1.17,<2", "pytest>=9"]
+
+[tool.maturin]
+manifest-path = "crates/jef-flint-py/Cargo.toml"
+python-source = "python"
+module-name = "jef_flint._jef_flint"
+
+[tool.uv]
+# Rebuild the module when any of these change; uv watches only pyproject.toml
+# by default.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust-toolchain.toml" },
+    { file = "crates/**/Cargo.toml" },
+    { file = "crates/**/*.rs" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
