@@ -26,3 +26,11 @@ control's `brief-2026-12-25-new-repo.md`. Don't reopen them without jef.
 11. **History:** the repo starts from flint-simd's own commits, hashes
     unchanged, plus one commit holding flint's `rust/` as it was. The few
     commits that touched `rust/` inside flint stay in flint.
+
+Decided by jef later:
+
+12. **Infinity means "too big for a float"** (2026-12-26). A stored infinity
+    can't be told apart from an overflow, so `flint(inf)` is `[max, inf]`.
+13. **Any divisor containing zero gives `[-inf, inf]`** (2026-12-26), even if
+    zero is only one of its bounds. Simple is preferred; the tighter one-sided
+    range replaces it only if a benchmark shows it is as fast (`backlog.md`).

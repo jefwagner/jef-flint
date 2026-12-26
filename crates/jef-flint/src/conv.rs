@@ -350,17 +350,18 @@ mod test {
         let f: Flint<f32> = f32::NAN.into();
         assert!(f.lb.is_nan() && f.ub.is_nan());
 
-        // special values: infinity is left unchanged by nd/nu
+        // special values: infinity means "too big for a float"
         let f: Flint<f64> = f64::INFINITY.into();
-        assert!(f.lb.is_infinite() && f.ub.is_infinite());
-        assert!(f.lb > 0.0 && f.ub > 0.0);
+        assert_eq!((f64::MAX, f64::INFINITY), (f.lb, f.ub));
         let f: Flint<f64> = f64::NEG_INFINITY.into();
-        assert!(f.lb.is_infinite() && f.ub.is_infinite());
-        assert!(f.lb < 0.0 && f.ub < 0.0);
+        assert_eq!((f64::NEG_INFINITY, f64::MIN), (f.lb, f.ub));
         let f: Flint<f32> = f32::INFINITY.into();
-        assert!(f.lb.is_infinite() && f.ub.is_infinite());
+        assert_eq!((f32::MAX, f32::INFINITY), (f.lb, f.ub));
         let f: Flint<f32> = f32::NEG_INFINITY.into();
-        assert!(f.lb.is_infinite() && f.ub.is_infinite());
+        assert_eq!((f32::NEG_INFINITY, f32::MIN), (f.lb, f.ub));
+        // a finite f64 that overflows in the cast to f32
+        let f: Flint<f32> = (1e300_f64).into();
+        assert_eq!((f32::MAX, f32::INFINITY), (f.lb, f.ub));
 
         // special values: zero — nd/nu straddle zero with subnormals
         let f: Flint<f64> = (0.0_f64).into();

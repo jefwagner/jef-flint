@@ -22,11 +22,12 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (233 tests) but has two known containment bugs and a
-printing bug, at the top of `backlog.md`. From Python (3.11 and later),
+core crate works (257 tests). Its `+ - * /` contain the exact result, also
+under overflow and division by zero; its elementary functions have known
+containment gaps, at the top of `backlog.md`. From Python (3.11 and later),
 `jef_flint.flint` is an immutable scalar with `+ - * /`, negation and
-comparison (73 tests). Nothing is released. Next: fix the core bugs, then
-design arrays and numpy conversion, in control.
+comparison (78 tests). Nothing is released. Next: design arrays and numpy
+conversion, in control.
 
 ## System layout
 
@@ -43,8 +44,7 @@ design arrays and numpy conversion, in control.
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
-  (version) and `test_scalar.py` (`flint`; three strict `xfail`s for known
-  core bugs).
+  (version) and `test_scalar.py` (`flint`).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -77,7 +77,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 233 passed, all in the core
+cargo test --workspace     # 257 passed, all in the core
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -99,7 +99,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 70 passed, 3 xfailed; rebuilds first if a Rust source changed
+uv run pytest              # 78 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 

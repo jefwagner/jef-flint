@@ -219,8 +219,9 @@ where
 // -----------------------------------------------------------------------
 // Division
 // Evaluates all four boundary quotients (same pattern as multiplication).
-// Division by a zero-straddling interval yields ±infinity naturally via
-// IEEE 754; no special casing is required.
+// They only bound the result if the divisor does not contain zero: near
+// zero the quotient grows without limit, between the boundary values. So a
+// divisor containing zero, even only as a bound, gives [-inf, inf].
 // -----------------------------------------------------------------------
 
 impl<T, Rhs> Div<Rhs> for Flint<T>
@@ -229,9 +230,20 @@ where
     Rhs: Into<Flint<T>>,
 {
     type Output = Flint<T>;
-    /// Divide two intervals using all four boundary quotients.
+    /// Divide two intervals using all four boundary quotients. Gives
+    /// `[-inf, inf]` if the divisor contains zero, and NaN if either is NaN.
     fn div(self, rhs: Rhs) -> Flint<T> {
         let rhs: Flint<T> = rhs.into();
+        if rhs.lb <= T::zero() && rhs.ub >= T::zero() {
+            return if self.is_nan() {
+                self
+            } else {
+                Flint {
+                    lb: T::neg_infinity(),
+                    ub: T::infinity(),
+                }
+            };
+        }
         let q1 = self.lb / rhs.lb;
         let q2 = self.lb / rhs.ub;
         let q3 = self.ub / rhs.lb;
@@ -376,6 +388,45 @@ where
 }
 
 // -----------------------------------------------------------------------
+// SIMD division, shared by all the array types below
+// -----------------------------------------------------------------------
+
+/// Interval division on SIMD vectors of bounds, by the same rule as the
+/// scalar `Div`.
+trait SimdDiv: Sized {
+    /// Lower and upper bounds of `[slb, sub] / [rlb, rub]`, lane by lane,
+    /// rounded outward.
+    fn div_bounds(slb: Self, sub: Self, rlb: Self, rub: Self) -> (Self, Self);
+}
+
+macro_rules! impl_simd_div {
+    ($T:ident) => {
+        impl<const N: usize> SimdDiv for Simd<$T, N> {
+            #[inline]
+            fn div_bounds(slb: Self, sub: Self, rlb: Self, rub: Self) -> (Self, Self) {
+                // a divisor containing zero gives [-inf, inf], unless self is NaN
+                let zero = Simd::splat(0.0);
+                let nan = slb.is_nan() | sub.is_nan();
+                let everything = rlb.simd_le(zero) & rub.simd_ge(zero) & !nan;
+                let q1 = slb / rlb;
+                let q2 = slb / rub;
+                let q3 = sub / rlb;
+                let q4 = sub / rub;
+                let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4).nd();
+                let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4).nu();
+                (
+                    everything.select(Simd::splat($T::NEG_INFINITY), lo),
+                    everything.select(Simd::splat($T::INFINITY), hi),
+                )
+            }
+        }
+    };
+}
+
+impl_simd_div!(f32);
+impl_simd_div!(f64);
+
+// -----------------------------------------------------------------------
 // FlintArray arithmetic
 // All ops are element-wise; multiplication and division use the four-
 // boundary min/max pattern via SIMD simd_min/simd_max.
@@ -505,15 +556,10 @@ macro_rules! impl_array_arith {
                 let sub = Simd::<$T, N>::from_array(self.ub);
                 let rlb = Simd::<$T, N>::from_array(rhs.lb);
                 let rub = Simd::<$T, N>::from_array(rhs.ub);
-                let q1 = slb / rlb;
-                let q2 = slb / rub;
-                let q3 = sub / rlb;
-                let q4 = sub / rub;
-                let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4);
-                let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4);
+                let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
                 FlintArray {
-                    lb: lo.nd().to_array(),
-                    ub: hi.nu().to_array(),
+                    lb: lo.to_array(),
+                    ub: hi.to_array(),
                 }
             }
         }
@@ -578,15 +624,10 @@ macro_rules! impl_scalar_array_arith {
                 let sub = Simd::<$T, N>::splat(self.ub);
                 let rlb = Simd::<$T, N>::from_array(rhs.lb);
                 let rub = Simd::<$T, N>::from_array(rhs.ub);
-                let q1 = slb / rlb;
-                let q2 = slb / rub;
-                let q3 = sub / rlb;
-                let q4 = sub / rub;
-                let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4);
-                let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4);
+                let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
                 FlintArray {
-                    lb: lo.nd().to_array(),
-                    ub: hi.nu().to_array(),
+                    lb: lo.to_array(),
+                    ub: hi.to_array(),
                 }
             }
         }
@@ -753,22 +794,14 @@ macro_rules! impl_vec_view_arith {
                     let sub = <$S8>::from_slice(&self.ub[s..]);
                     let rl = <$S8>::from_slice(&rlb[s..]);
                     let ru = <$S8>::from_slice(&rub[s..]);
-                    let q1 = slb / rl;
-                    let q2 = slb / ru;
-                    let q3 = sub / rl;
-                    let q4 = sub / ru;
-                    let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4);
-                    let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4);
-                    lb.extend_from_slice(&lo.nd().to_array());
-                    ub.extend_from_slice(&hi.nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rl, ru);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rlb[j];
-                    let q2 = self.lb[j] / rub[j];
-                    let q3 = self.ub[j] / rlb[j];
-                    let q4 = self.ub[j] / rub[j];
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / Flint { lb: rlb[j], ub: rub[j] };
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -907,22 +940,14 @@ macro_rules! impl_vec_view_arith {
                     let sub = <$S8>::from_slice(&self.ub[s..]);
                     let rl = <$S8>::from_slice(&rlb[s..]);
                     let ru = <$S8>::from_slice(&rub[s..]);
-                    let q1 = slb / rl;
-                    let q2 = slb / ru;
-                    let q3 = sub / rl;
-                    let q4 = sub / ru;
-                    let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4);
-                    let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4);
-                    lb.extend_from_slice(&lo.nd().to_array());
-                    ub.extend_from_slice(&hi.nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rl, ru);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rlb[j];
-                    let q2 = self.lb[j] / rub[j];
-                    let q3 = self.ub[j] / rlb[j];
-                    let q4 = self.ub[j] / rub[j];
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / Flint { lb: rlb[j], ub: rub[j] };
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -1058,22 +1083,14 @@ macro_rules! impl_vec_view_arith {
                     let sub = <$S8>::from_slice(&self.ub[s..]);
                     let rl = <$S8>::from_slice(&rlb[s..]);
                     let ru = <$S8>::from_slice(&rub[s..]);
-                    let q1 = slb / rl;
-                    let q2 = slb / ru;
-                    let q3 = sub / rl;
-                    let q4 = sub / ru;
-                    let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4).nd();
-                    let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4).nu();
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rl, ru);
                     self.lb[s..s + L].copy_from_slice(&lo.to_array());
                     self.ub[s..s + L].copy_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rlb[j];
-                    let q2 = self.lb[j] / rub[j];
-                    let q3 = self.ub[j] / rlb[j];
-                    let q4 = self.ub[j] / rub[j];
-                    self.lb[j] = q1.min(q2).min(q3).min(q4).nd();
-                    self.ub[j] = q1.max(q2).max(q3).max(q4).nu();
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / Flint { lb: rlb[j], ub: rub[j] };
+                    self.lb[j] = q.lb;
+                    self.ub[j] = q.ub;
                 }
             }
         }
@@ -1195,16 +1212,14 @@ macro_rules! impl_vec_view_arith {
                     let s = i * L;
                     let slb = <$S8>::from_slice(&self.lb[s..]);
                     let sub = <$S8>::from_slice(&self.ub[s..]);
-                    let q1 = slb / rlb; let q2 = slb / rub;
-                    let q3 = sub / rlb; let q4 = sub / rub;
-                    lb.extend_from_slice(&q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array());
-                    ub.extend_from_slice(&q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rhs.lb; let q2 = self.lb[j] / rhs.ub;
-                    let q3 = self.ub[j] / rhs.lb; let q4 = self.ub[j] / rhs.ub;
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / rhs;
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -1267,16 +1282,14 @@ macro_rules! impl_vec_view_arith {
                     let s = i * L;
                     let rl = <$S8>::from_slice(&rhs.lb[s..]);
                     let ru = <$S8>::from_slice(&rhs.ub[s..]);
-                    let q1 = slb / rl; let q2 = slb / ru;
-                    let q3 = sub / rl; let q4 = sub / ru;
-                    lb.extend_from_slice(&q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array());
-                    ub.extend_from_slice(&q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rl, ru);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb / rhs.lb[j]; let q2 = self.lb / rhs.ub[j];
-                    let q3 = self.ub / rhs.lb[j]; let q4 = self.ub / rhs.ub[j];
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = self / Flint { lb: rhs.lb[j], ub: rhs.ub[j] };
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -1373,16 +1386,14 @@ macro_rules! impl_vec_view_arith {
                     let s = i * L;
                     let slb = <$S8>::from_slice(&self.lb[s..]);
                     let sub = <$S8>::from_slice(&self.ub[s..]);
-                    let q1 = slb / rlb; let q2 = slb / rub;
-                    let q3 = sub / rlb; let q4 = sub / rub;
-                    lb.extend_from_slice(&q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array());
-                    ub.extend_from_slice(&q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rhs.lb; let q2 = self.lb[j] / rhs.ub;
-                    let q3 = self.ub[j] / rhs.lb; let q4 = self.ub[j] / rhs.ub;
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / rhs;
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -1435,16 +1446,14 @@ macro_rules! impl_vec_view_arith {
                     let s = i * L;
                     let rl = <$S8>::from_slice(&rhs.lb[s..]);
                     let ru = <$S8>::from_slice(&rhs.ub[s..]);
-                    let q1 = slb / rl; let q2 = slb / ru;
-                    let q3 = sub / rl; let q4 = sub / ru;
-                    lb.extend_from_slice(&q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array());
-                    ub.extend_from_slice(&q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array());
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rl, ru);
+                    lb.extend_from_slice(&lo.to_array());
+                    ub.extend_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb / rhs.lb[j]; let q2 = self.lb / rhs.ub[j];
-                    let q3 = self.ub / rhs.lb[j]; let q4 = self.ub / rhs.ub[j];
-                    lb.push(q1.min(q2).min(q3).min(q4).nd());
-                    ub.push(q1.max(q2).max(q3).max(q4).nu());
+                    let q = self / Flint { lb: rhs.lb[j], ub: rhs.ub[j] };
+                    lb.push(q.lb);
+                    ub.push(q.ub);
                 }
                 FlintVec { lb, ub }
             }
@@ -1560,18 +1569,14 @@ macro_rules! impl_vec_view_arith {
                     let s = i * L;
                     let slb = <$S8>::from_slice(&self.lb[s..]);
                     let sub = <$S8>::from_slice(&self.ub[s..]);
-                    let q1 = slb / rlb; let q2 = slb / rub;
-                    let q3 = sub / rlb; let q4 = sub / rub;
-                    let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4).nd();
-                    let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4).nu();
+                    let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
                     self.lb[s..s + L].copy_from_slice(&lo.to_array());
                     self.ub[s..s + L].copy_from_slice(&hi.to_array());
                 }
                 for j in (chunks * L)..n {
-                    let q1 = self.lb[j] / rhs.lb; let q2 = self.lb[j] / rhs.ub;
-                    let q3 = self.ub[j] / rhs.lb; let q4 = self.ub[j] / rhs.ub;
-                    self.lb[j] = q1.min(q2).min(q3).min(q4).nd();
-                    self.ub[j] = q1.max(q2).max(q3).max(q4).nu();
+                    let q = Flint { lb: self.lb[j], ub: self.ub[j] } / rhs;
+                    self.lb[j] = q.lb;
+                    self.ub[j] = q.ub;
                 }
             }
         }
@@ -1636,11 +1641,10 @@ macro_rules! impl_row_col_wise {
                 let (rlb, rub) = Self::row_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
                 let sub = Simd::<$T, 16>::from_array(self.ub);
-                let q1 = slb / rlb; let q2 = slb / rub;
-                let q3 = sub / rlb; let q4 = sub / rub;
+                let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
                 FlintArray {
-                    lb: q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array(),
-                    ub: q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array(),
+                    lb: lo.to_array(),
+                    ub: hi.to_array(),
                 }
             }
 
@@ -1674,11 +1678,10 @@ macro_rules! impl_row_col_wise {
                 let (rlb, rub) = Self::col_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
                 let sub = Simd::<$T, 16>::from_array(self.ub);
-                let q1 = slb / rlb; let q2 = slb / rub;
-                let q3 = sub / rlb; let q4 = sub / rub;
+                let (lo, hi) = SimdDiv::div_bounds(slb, sub, rlb, rub);
                 FlintArray {
-                    lb: q1.simd_min(q2).simd_min(q3).simd_min(q4).nd().to_array(),
-                    ub: q1.simd_max(q2).simd_max(q3).simd_max(q4).nu().to_array(),
+                    lb: lo.to_array(),
+                    ub: hi.to_array(),
                 }
             }
         }
@@ -2694,6 +2697,308 @@ mod test {
         let expected2 = [2.0_f32; 16];
         for (i, e) in expected2.iter().enumerate() {
             assert!(result2.lb[i] <= *e && *e <= result2.ub[i]);
+        }
+    }
+
+    // ---- Division by an interval containing zero ----
+
+    const EVERYTHING: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
+    const TINY: f64 = 5e-324;
+
+    fn div_bounds(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+        let q = Flint { lb: a.0, ub: a.1 } / Flint { lb: b.0, ub: b.1 };
+        (q.lb, q.ub)
+    }
+
+    #[test]
+    fn test_div_by_interval_containing_zero() {
+        for a in [(1.0, 2.0), (-2.0, -1.0), (-1.0, 1.0), (0.0, 0.0)] {
+            assert_eq!(EVERYTHING, div_bounds(a, (-1.0, 2.0)));
+        }
+    }
+
+    #[test]
+    fn test_div_by_interval_touching_zero() {
+        for b in [
+            (0.0, 1.0),
+            (-1.0, 0.0),
+            (0.0, 0.0),
+            (-0.0, 1.0),
+            (-1.0, -0.0),
+        ] {
+            assert_eq!(EVERYTHING, div_bounds((1.0, 2.0), b));
+        }
+    }
+
+    #[test]
+    fn test_div_by_smallest_nonzero_is_not_special() {
+        let q = div_bounds((1.0, 1.0), (TINY, 1.0));
+        assert_eq!((1.0.nd(), f64::INFINITY), q);
+        let q = div_bounds((1.0, 1.0), (-1.0, -TINY));
+        assert_eq!((f64::NEG_INFINITY, (-1.0).nu()), q);
+    }
+
+    #[test]
+    fn test_div_nan_and_zero() {
+        let nan = (f64::NAN, f64::NAN);
+        for (a, b) in [(nan, (-1.0, 1.0)), (nan, (0.0, 0.0)), ((1.0, 2.0), nan)] {
+            let q = div_bounds(a, b);
+            assert!(q.0.is_nan() && q.1.is_nan());
+        }
+    }
+
+    #[test]
+    fn test_div_by_zero_all_scalar_forms() {
+        let one = Flint::<f64> { lb: 1.0, ub: 1.0 };
+        let zero = Flint::<f64> { lb: -1.0, ub: 1.0 };
+        let q = one.as_ref() / zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut q = one;
+        q /= zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut x = one;
+        let q = x.as_mut() / zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut m = x.as_mut();
+        m /= zero;
+        assert_eq!(EVERYTHING, (x.lb, x.ub));
+        let q = Flint::<f32> { lb: 1.0, ub: 1.0 } / Flint::<f32> { lb: -1.0, ub: 1.0 };
+        assert_eq!((f32::NEG_INFINITY, f32::INFINITY), (q.lb, q.ub));
+    }
+
+    // ---- Array division, checked against the scalar ----
+
+    // 15 elements: 8 in the SIMD lanes, 7 in the remainder. The 7 cases repeat,
+    // so each is in both parts; rotating the divisors covers all 49 pairs.
+    macro_rules! array_division_tests {
+        ($name:ident, $T:ident) => {
+            mod $name {
+                use super::*;
+
+                const N: usize = 15;
+                const NAN: $T = $T::NAN;
+                const INF: $T = $T::INFINITY;
+                const NUMERATORS: [($T, $T); 7] = [
+                    (1.0, 2.0),
+                    (-2.0, -1.0),
+                    (-1.0, 1.0),
+                    (0.0, 0.0),
+                    ($T::MAX, INF),
+                    (-INF, INF),
+                    (NAN, NAN),
+                ];
+                const DIVISORS: [($T, $T); 7] = [
+                    (1.0, 2.0),
+                    (-2.0, -1.0),
+                    (-1.0, 2.0),
+                    (0.0, 1.0),
+                    (-1.0, -0.0),
+                    (0.0, 0.0),
+                    (NAN, NAN),
+                ];
+
+                fn flint((lb, ub): ($T, $T)) -> Flint<$T> {
+                    Flint { lb, ub }
+                }
+
+                fn array<const M: usize>(cases: [($T, $T); 7], shift: usize) -> FlintArray<$T, M> {
+                    FlintArray {
+                        lb: std::array::from_fn(|i| cases[(i + shift) % 7].0),
+                        ub: std::array::from_fn(|i| cases[(i + shift) % 7].1),
+                    }
+                }
+
+                fn vec(cases: [($T, $T); 7], shift: usize) -> FlintVec<$T> {
+                    let a = array::<N>(cases, shift);
+                    FlintVec {
+                        lb: a.lb.to_vec(),
+                        ub: a.ub.to_vec(),
+                    }
+                }
+
+                /// Check that element i of the result is `a(i) / b(i)`.
+                fn check(
+                    lb: &[$T],
+                    ub: &[$T],
+                    a: impl Fn(usize) -> Flint<$T>,
+                    b: impl Fn(usize) -> Flint<$T>,
+                ) {
+                    let same = |x: $T, y: $T| x == y || (x.is_nan() && y.is_nan());
+                    for i in 0..lb.len() {
+                        let q = a(i) / b(i);
+                        assert!(
+                            same(q.lb, lb[i]) && same(q.ub, ub[i]),
+                            "element {i}: scalar [{}, {}], array [{}, {}]",
+                            q.lb,
+                            q.ub,
+                            lb[i],
+                            ub[i]
+                        );
+                    }
+                }
+
+                #[test]
+                fn test_div_flintarray_matches_scalar() {
+                    let num = |i: usize| flint(NUMERATORS[i % 7]);
+                    let a = array::<N>(NUMERATORS, 0);
+                    for k in 0..7 {
+                        let den = |i: usize| flint(DIVISORS[(i + k) % 7]);
+                        let b = array::<N>(DIVISORS, k);
+                        let q = a / b;
+                        check(&q.lb, &q.ub, num, den);
+                        let mut q = a;
+                        q /= b;
+                        check(&q.lb, &q.ub, num, den);
+                        let q = a / den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let mut q = a;
+                        q /= den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let q = num(k) / array::<N>(DIVISORS, 0);
+                        check(&q.lb, &q.ub, |_| num(k), |i| flint(DIVISORS[i % 7]));
+                    }
+                }
+
+                #[test]
+                fn test_div_flintvec_matches_scalar() {
+                    let num = |i: usize| flint(NUMERATORS[i % 7]);
+                    for k in 0..7 {
+                        let den = |i: usize| flint(DIVISORS[(i + k) % 7]);
+                        let q = vec(NUMERATORS, 0) / vec(DIVISORS, k);
+                        check(&q.lb, &q.ub, num, den);
+                        let mut q = vec(NUMERATORS, 0);
+                        q /= vec(DIVISORS, k);
+                        check(&q.lb, &q.ub, num, den);
+                        let q = vec(NUMERATORS, 0) / den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let mut q = vec(NUMERATORS, 0);
+                        q /= den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let q = num(k) / vec(DIVISORS, 0);
+                        check(&q.lb, &q.ub, |_| num(k), |i| flint(DIVISORS[i % 7]));
+                    }
+                }
+
+                #[test]
+                fn test_div_flintview_matches_scalar() {
+                    let num = |i: usize| flint(NUMERATORS[i % 7]);
+                    let a = vec(NUMERATORS, 0);
+                    for k in 0..7 {
+                        let den = |i: usize| flint(DIVISORS[(i + k) % 7]);
+                        let b = vec(DIVISORS, k);
+                        let q = FlintView::<$T> {
+                            lb: &a.lb,
+                            ub: &a.ub,
+                        } / FlintView::<$T> {
+                            lb: &b.lb,
+                            ub: &b.ub,
+                        };
+                        check(&q.lb, &q.ub, num, den);
+                        let q = FlintView::<$T> {
+                            lb: &a.lb,
+                            ub: &a.ub,
+                        } / den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let q = num(k)
+                            / FlintView::<$T> {
+                                lb: &b.lb,
+                                ub: &b.ub,
+                            };
+                        check(&q.lb, &q.ub, |_| num(k), den);
+                    }
+                }
+
+                #[test]
+                fn test_div_flintviewmut_matches_scalar() {
+                    let num = |i: usize| flint(NUMERATORS[i % 7]);
+                    for k in 0..7 {
+                        let den = |i: usize| flint(DIVISORS[(i + k) % 7]);
+                        let mut a = vec(NUMERATORS, 0);
+                        let q = FlintViewMut::<$T> {
+                            lb: &mut a.lb,
+                            ub: &mut a.ub,
+                        } / vec(DIVISORS, k);
+                        check(&q.lb, &q.ub, num, den);
+                        let q = FlintViewMut::<$T> {
+                            lb: &mut a.lb,
+                            ub: &mut a.ub,
+                        } / den(0);
+                        check(&q.lb, &q.ub, num, |_| den(0));
+                        let mut m = FlintViewMut::<$T> {
+                            lb: &mut a.lb,
+                            ub: &mut a.ub,
+                        };
+                        m /= vec(DIVISORS, k);
+                        check(&a.lb, &a.ub, num, den);
+                        let mut a = vec(NUMERATORS, 0);
+                        let mut m = FlintViewMut::<$T> {
+                            lb: &mut a.lb,
+                            ub: &mut a.ub,
+                        };
+                        m /= den(0);
+                        check(&a.lb, &a.ub, num, |_| den(0));
+                    }
+                }
+
+                #[test]
+                fn test_div_row_col_wise_matches_scalar() {
+                    for j in 0..7 {
+                        let num = |i: usize| flint(NUMERATORS[(i + j) % 7]);
+                        let a = array::<16>(NUMERATORS, j);
+                        for k in 0..7 {
+                            let den = |i: usize| flint(DIVISORS[(i + k) % 7]);
+                            let b = array::<4>(DIVISORS, k);
+                            let q = a.row_wise_div(b);
+                            check(&q.lb, &q.ub, num, |i| den(i / 4));
+                            let q = a.col_wise_div(b);
+                            check(&q.lb, &q.ub, num, |i| den(i % 4));
+                        }
+                    }
+                }
+
+                #[test]
+                fn test_div_array_by_interval_containing_zero() {
+                    let q = vec([(1.0, 1.0); 7], 0) / vec([(-1.0, 1.0); 7], 0);
+                    assert_eq!(vec![-INF; N], q.lb);
+                    assert_eq!(vec![INF; N], q.ub);
+                }
+            }
+        };
+    }
+
+    array_division_tests!(div_f32, f32);
+    array_division_tests!(div_f64, f64);
+
+    // ---- Overflow ----
+
+    #[test]
+    fn test_overflow_is_contained() {
+        let big: Flint<f64> = 1e308.into();
+        let max: Flint<f64> = f64::MAX.into();
+        for f in [big * 10.0, max + max, max - (-max), big / 0.1] {
+            assert_eq!((f64::MAX, f64::INFINITY), (f.lb, f.ub));
+        }
+        for f in [-big * 10.0, -max - max, -max + (-max), -big / 0.1] {
+            assert_eq!((f64::NEG_INFINITY, f64::MIN), (f.lb, f.ub));
+        }
+    }
+
+    #[test]
+    fn test_array_overflow_matches_scalar() {
+        // 11 elements: 8 in the SIMD lanes, 3 in the remainder
+        let x: Vec<f64> = (0..11)
+            .map(|i| if i % 2 == 0 { 1e308 } else { -1e308 })
+            .collect();
+        let a = FlintVec::<f64> {
+            lb: x.nd(),
+            ub: x.nu(),
+        };
+        let ten: Flint<f64> = 10.0.into();
+        let result = a * ten;
+        for (i, x) in x.iter().enumerate() {
+            let expected = Flint::<f64>::from(*x) * ten;
+            assert_eq!((expected.lb, expected.ub), (result.lb[i], result.ub[i]));
+            assert!(expected.lb.is_finite() || expected.ub.is_finite());
         }
     }
 }

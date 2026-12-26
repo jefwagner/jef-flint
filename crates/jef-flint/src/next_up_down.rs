@@ -3,9 +3,11 @@ use std::simd::{prelude::*, Select};
 /// Get the next representable floating point value in upward (positive) or downward (negative)
 /// direction
 pub trait NextUpDown {
-    /// Next representable floating point value in upward (positive) direction
+    /// Next representable floating point value in upward (positive) direction, as IEEE 754
+    /// `nextUp`: `-inf` steps to the lowest finite value; `+inf` and NaN are returned unchanged
     fn nu(&self) -> Self;
-    /// Next representable floating point value in downward (negative) direction
+    /// Next representable floating point value in downward (negative) direction, as IEEE 754
+    /// `nextDown`: `+inf` steps to the largest finite value; `-inf` and NaN are returned unchanged
     fn nd(&self) -> Self;
 }
 
@@ -14,8 +16,8 @@ const F32_SIGN_MASK: u32 = 0x8000_0000_u32;
 
 impl NextUpDown for f32 {
     fn nu(&self) -> Self {
-        // NaN and inf values are returned unchanged
-        if !(self.is_finite()) {
+        // NaN and +inf are returned unchanged
+        if self.is_nan() || *self == f32::INFINITY {
             return *self;
         }
         // otherwise, we do bitwise manipulation
@@ -34,8 +36,8 @@ impl NextUpDown for f32 {
     }
 
     fn nd(&self) -> Self {
-        // NaN and inf values are returned unchanged
-        if !(self.is_finite()) {
+        // NaN and -inf are returned unchanged
+        if self.is_nan() || *self == f32::NEG_INFINITY {
             return *self;
         }
         // otherwise do bitwise manipulation
@@ -58,8 +60,8 @@ impl<const N: usize> NextUpDown for Simd<f32, N> {
     fn nu(&self) -> Self {
         // convert ot the bit-rep
         let mut u = self.to_bits();
-        // get mask for nan and inf values
-        let zero_mask = !self.is_finite();
+        // get mask for the values that stay unchanged: nan and +inf
+        let zero_mask = !self.simd_lt(Simd::splat(f32::INFINITY));
         // next_up needs positive zero, so replace neg zeros with pos zeros
         let pos_zero: Simd<u32, N> = Simd::splat(0);
         let neg_zero_mask = u.simd_ne(Simd::splat(0x8000_0000));
@@ -84,8 +86,8 @@ impl<const N: usize> NextUpDown for Simd<f32, N> {
     fn nd(&self) -> Self {
         // convert ot the bit-rep
         let mut u = self.to_bits();
-        // get mask for nan and inf values
-        let zero_mask = !self.is_finite();
+        // get mask for the values that stay unchanged: nan and -inf
+        let zero_mask = !self.simd_gt(Simd::splat(f32::NEG_INFINITY));
         // next_down needs negative zero, so replace pos zeros with net zeros
         let neg_zero: Simd<u32, N> = Simd::splat(0x8000_0000);
         let pos_zero_mask = u.simd_ne(Simd::splat(0));
@@ -153,8 +155,8 @@ const F64_SIGN_MASK: u64 = 0x8000_0000_0000_0000_u64;
 
 impl NextUpDown for f64 {
     fn nu(&self) -> Self {
-        // NaN and inf values are returned unchanged
-        if !(self.is_finite()) {
+        // NaN and +inf are returned unchanged
+        if self.is_nan() || *self == f64::INFINITY {
             return *self;
         }
         // otherwise, we do bitwise manipulation
@@ -173,8 +175,8 @@ impl NextUpDown for f64 {
     }
 
     fn nd(&self) -> Self {
-        // NaN and inf values are returned unchanged
-        if !(self.is_finite()) {
+        // NaN and -inf are returned unchanged
+        if self.is_nan() || *self == f64::NEG_INFINITY {
             return *self;
         }
         // otherwise do bitwise manipulation
@@ -197,8 +199,8 @@ impl<const N: usize> NextUpDown for Simd<f64, N> {
     fn nu(&self) -> Self {
         // convert ot the bit-rep
         let mut u = self.to_bits();
-        // get mask for nan and inf values
-        let zero_mask = !self.is_finite();
+        // get mask for the values that stay unchanged: nan and +inf
+        let zero_mask = !self.simd_lt(Simd::splat(f64::INFINITY));
         // next_up needs positive zero, so replace neg zeros with pos zeros
         let pos_zero: Simd<u64, N> = Simd::splat(0);
         let neg_zero_mask = u.simd_ne(Simd::splat(0x8000_0000_0000_0000));
@@ -223,8 +225,8 @@ impl<const N: usize> NextUpDown for Simd<f64, N> {
     fn nd(&self) -> Self {
         // convert ot the bit-rep
         let mut u = self.to_bits();
-        // get mask for nan and inf values
-        let zero_mask = !self.is_finite();
+        // get mask for the values that stay unchanged: nan and -inf
+        let zero_mask = !self.simd_gt(Simd::splat(f64::NEG_INFINITY));
         // next_down needs negative zero, so replace pos zeros with net zeros
         let neg_zero: Simd<u64, N> = Simd::splat(0x8000_0000_0000_0000);
         let pos_zero_mask = u.simd_ne(Simd::splat(0));
@@ -305,13 +307,13 @@ mod test {
         let a = f32::NAN;
         assert!(a.nu().is_nan());
         assert!(a.nd().is_nan());
-        // validate infinite stays infinite
+        // validate infinity steps to the largest finite value, and no further out
         let a = f32::INFINITY;
-        assert!(a.nu().is_infinite());
-        assert!(a.nd().is_infinite());
+        assert_eq!(f32::INFINITY, a.nu());
+        assert_eq!(f32::MAX, a.nd());
         let a = f32::NEG_INFINITY;
-        assert!(a.nu().is_infinite());
-        assert!(a.nd().is_infinite());
+        assert_eq!(f32::MIN, a.nu());
+        assert_eq!(f32::NEG_INFINITY, a.nd());
         // show we go infinite at max value
         let a = f32::from_bits(0x7f7f_ffff);
         assert!(!(a.is_infinite()));
@@ -338,7 +340,7 @@ mod test {
             f32::INFINITY,
         ]);
         let expect = f32x8::from_array([
-            f32::NEG_INFINITY,
+            f32::MIN,
             -3.4028233e38,
             -0.99999994,
             1e-45,
@@ -375,7 +377,7 @@ mod test {
             -1e-45,
             0.99999994,
             3.4028233e38,
-            f32::INFINITY,
+            f32::MAX,
         ]);
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
@@ -398,7 +400,7 @@ mod test {
             f32::INFINITY,
         ];
         let expect = [
-            f32::NEG_INFINITY,
+            f32::MIN,
             -3.4028233e38,
             -0.99999994,
             1e-45,
@@ -432,7 +434,7 @@ mod test {
             -1e-45,
             0.99999994,
             3.4028233e38,
-            f32::INFINITY,
+            f32::MAX,
         ];
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
@@ -459,7 +461,7 @@ mod test {
             -1e-45,
             0.99999994,
             3.4028233e38,
-            f32::INFINITY,
+            f32::MAX,
         ];
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
@@ -479,13 +481,13 @@ mod test {
         let a = f64::NAN;
         assert!(a.nu().is_nan());
         assert!(a.nd().is_nan());
-        // validate infinite stays infinite
+        // validate infinity steps to the largest finite value, and no further out
         let a = f64::INFINITY;
-        assert!(a.nu().is_infinite());
-        assert!(a.nd().is_infinite());
+        assert_eq!(f64::INFINITY, a.nu());
+        assert_eq!(f64::MAX, a.nd());
         let a = f64::NEG_INFINITY;
-        assert!(a.nu().is_infinite());
-        assert!(a.nd().is_infinite());
+        assert_eq!(f64::MIN, a.nu());
+        assert_eq!(f64::NEG_INFINITY, a.nd());
         // show we go infinite at max value
         let a = f64::from_bits(0x7fef_ffff_ffff_ffff);
         assert!(!(a.is_infinite()));
@@ -512,7 +514,7 @@ mod test {
             f64::INFINITY,
         ]);
         let expect = f64x8::from_array([
-            f64::NEG_INFINITY,
+            f64::MIN,
             -1.7976931348623155e308,
             -0.9999999999999999,
             5e-324,
@@ -549,7 +551,7 @@ mod test {
             -5e-324,
             0.9999999999999999,
             1.7976931348623155e308,
-            f64::INFINITY,
+            f64::MAX,
         ]);
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
@@ -572,7 +574,7 @@ mod test {
             f64::INFINITY,
         ];
         let expect = [
-            f64::NEG_INFINITY,
+            f64::MIN,
             -1.7976931348623155e308,
             -0.9999999999999999,
             5e-324,
@@ -606,7 +608,7 @@ mod test {
             -5e-324,
             0.9999999999999999,
             1.7976931348623155e308,
-            f64::INFINITY,
+            f64::MAX,
         ];
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
@@ -633,9 +635,49 @@ mod test {
             -5e-324,
             0.9999999999999999,
             1.7976931348623155e308,
-            f64::INFINITY,
+            f64::MAX,
         ];
         eprintln!("{:?}", a.nd());
         assert_eq!(expect, a.nd());
+    }
+
+    #[test]
+    fn test_simd_matches_scalar_nu_nd_f32() {
+        let a = [
+            f32::INFINITY,
+            f32::MAX,
+            1.0,
+            f32::MIN_POSITIVE,
+            f32::from_bits(1),
+            0.0,
+            -0.0,
+            -f32::from_bits(1),
+            -f32::MIN_POSITIVE,
+            -1.0,
+            f32::MIN,
+            f32::NEG_INFINITY,
+        ];
+        assert_eq!(a.map(|x| x.nu().to_bits()), a.nu().map(f32::to_bits));
+        assert_eq!(a.map(|x| x.nd().to_bits()), a.nd().map(f32::to_bits));
+    }
+
+    #[test]
+    fn test_simd_matches_scalar_nu_nd_f64() {
+        let a = [
+            f64::INFINITY,
+            f64::MAX,
+            1.0,
+            f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            0.0,
+            -0.0,
+            -f64::from_bits(1),
+            -f64::MIN_POSITIVE,
+            -1.0,
+            f64::MIN,
+            f64::NEG_INFINITY,
+        ];
+        assert_eq!(a.map(|x| x.nu().to_bits()), a.nu().map(f64::to_bits));
+        assert_eq!(a.map(|x| x.nd().to_bits()), a.nd().map(f64::to_bits));
     }
 }

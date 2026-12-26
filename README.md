@@ -27,9 +27,9 @@ is less than another only when the intervals don't overlap. With flints,
 [`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
 idea at length.
 
-**Known gaps:** the exact answer can fall outside the bounds in two cases:
-dividing by an interval that contains zero, and overflow. Both are at the top
-of the [backlog](backlog.md).
+**Known gap:** in the Rust crate's elementary functions (`tan`, `powf`, `log`
+and others), the exact answer can fall outside the bounds. The Python package
+doesn't have these functions yet. See the [backlog](backlog.md).
 
 ## How it differs from numpy-flint
 
