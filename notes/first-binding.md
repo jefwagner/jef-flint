@@ -12,9 +12,9 @@ numpy-flint column, NaN dropping and `flint` being final are not tested.
   rounded. An array made from an int array and one made from the same values
   as floats will have different bounds. Ints beyond ±2**53 are widened too.
 - **Float zero is ±5e-324, not zero.** Int zero is exactly zero.
-- **Dividing by an interval that contains zero gives `[-inf, inf]`,** even
-  when zero is only one of its bounds or the whole divisor. Nothing raises
-  `ZeroDivisionError`.
+- **Dividing by exactly 0, or by an interval with 0 inside, gives `[-inf, inf]`,**
+  except that 0 divided by such an interval is 0. If 0 is only one of its bounds, the
+  result has one side (decision 16). Nothing raises `ZeroDivisionError`.
 - **Infinity means "too big for a float".** `flint(inf)` is `[max, inf]`, the
   same as an overflow, because the two can't be told apart. It therefore
   equals `flint(max)`; `inf - inf` is `[-inf, inf]`, and `inf * 0` is ±5e-324.

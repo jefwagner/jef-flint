@@ -18,14 +18,13 @@ What changed is in `math.rs` and `math_lib.rs`:
   7 ULP, and within 3 for half the points. `log(1, base)` is an interval around
   0, at most about 1e-38 wide on each side for f32.
 - **NaN** comes only from a NaN bound or from an input entirely outside the
-  domain. An input partly outside gives the range over the part inside. One
-  exception gives NaN: a base of `log` with a bound at or below 0.
+  domain. An input partly outside gives the range over the part inside.
 - **An infinite bound** stands for numbers too large for a float, as in decision
   12. So `sin` of `[1, inf]` is `[-1, 1]`, and the logarithm of `[inf, inf]`
   starts at 709 and not at infinity.
-- **`[-inf, inf]`** is the answer of `tan` across a pole, of `log` if the base
-  contains 1 or for inf/inf, and of a negative odd power of exactly 0 or of
-  an interval with numbers on both sides of 0. See "Powers" below.
+- **`[-inf, inf]`** is the answer of `tan` across a pole, of `log` if 1 is inside
+  the base, and of a negative odd power of an interval with numbers on both sides of
+  0. It also stands for "no information": see "Powers" and "`log` with a base" below.
 - **`atan2` across the cut** at ±π gives one interval that runs past π. Its
   angles are right modulo 2π. Reaching the cut from below is enough: `y =
   [-1, 0]` with `x = [-2, -1]` gives `[π, 5π/4]`.
@@ -39,7 +38,8 @@ What changed is in `math.rs` and `math_lib.rs`:
 - `x = 0`, with `y >= 0`, where `0^0` is 1 as in Python
 - `x < 0`, with an integer `y`
 
-Without any such pair the result is NaN.
+Without any such pair the result is `[-inf, inf]` if the base reaches 0, and otherwise
+NaN (decision 16).
 
 | Base | Exponent | Result |
 |---|---|---|
@@ -58,16 +58,14 @@ Without any such pair the result is NaN.
   only integer. That also works for a computed exponent, such as `flint(0.1) * 30`.
 - **The price** is a wide answer for a wide exponent, where it was NaN before.
 
-**0 to a negative power** doesn't exist, but has limits:
+**0 to a negative power** doesn't exist:
 
-- **A base of exactly 0** gives `[-inf, inf]` if the exponent contains -1, -3 or
-  another negative odd integer. 1/x goes to both infinities around 0, and an exact 0
-  doesn't say from which side it came. So `flint(0) ** -1` is the same as
-  `1 / flint(0)`. Other negative exponents give `[1.8e308, inf]`.
-- **A base that only ends at 0** has numbers on one side, so it gives one infinity.
-  This makes `[0, 4] ** -1` narrower than `[0, 0] ** -1`, although it is the wider
-  base, and narrower than `1 / [0, 4]`, which is `[-inf, inf]` by decision 13.
-- **`[-2, 0] ** -0.5`** has no valid pair. It is taken as exactly 0.
+- **A base of exactly 0** gives `[-inf, inf]` for negative exponents, like
+  `1 / flint(0)`. If the exponent also has values from 0 up, only those count:
+  `flint(0) ** [-1, 1]` is `[0, 1]`.
+- **A base that only ends at 0** has other numbers, so it gives one infinity. This
+  makes `[0, 4] ** -1` narrower than `[0, 0] ** -1`, although it is the wider base.
+- **`[-2, 0] ** -0.5`** has no valid pair either, so it is `[-inf, inf]`.
 
 **The sign is kept:** no bound is rounded across 0, as `sqrt` does it, and `0^y` is
 exactly 0 for `y > 0`. Otherwise a second power could be NaN.
@@ -76,10 +74,27 @@ exactly 0 for `y > 0`. Otherwise a second power could be NaN.
 is not a float. If the exponent ends next to one and the base is negative, a bound is
 wider by up to a factor `|x|`. Such a base is close to -1, or the result is 0 or infinite anyway.
 
-## Still open
+## `log` with a base
 
-- `log(2, 0.0)` is NaN, because the base reaches just below zero. Bases of `log` are
-  not cut to the part above zero.
+`log(x, base)` is `ln(x) / ln(base)`, for `base > 0` without 1. The base is cut to those
+numbers (decision 16):
+
+| x | Base | Result |
+|---|---|---|
+| 2 | the float 0.0 | `[-0.00093, 0]` |
+| 2 | `[0, 1/2]` | `[-1, 0]` |
+| 2 | `[1, 4]` | `[1/2, inf]` |
+| 2 | `[1/2, 1]` | `[-inf, -1]` |
+| 2 | 1 inside, such as the float 1.0 | `[-inf, inf]` |
+| 2 | exactly 0 or 1 | `[-inf, inf]`, no information |
+| 1 | any with a valid number | 0 |
+
+- **It doesn't divide the rounded logarithms** if the base touches 0 or 1. `ln(1)` is
+  rounded to both sides of 0, which would hide that the base only touches 1. Those cases
+  keep the sign of each logarithm.
+- **Other bases keep the old way,** and all their bits. There `log(1, base)` and
+  `log(0, base)` are a little wider than they have to be; see the end of
+  `notes/arithmetic.md`.
 
 ## Logic errors that were fixed
 
