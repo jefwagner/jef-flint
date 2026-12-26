@@ -109,12 +109,15 @@ fn readable_shape(obj: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
 fn elements<T: Element>(obj: &Bound<'_, PyAny>, dtype: &str) -> PyResult<Vec<T>> {
     let py = obj.py();
     // This also fixes the byte order, the memory order and the alignment. The
-    // byte order matters: PyO3 0.30 takes big-endian buffers for native ones.
+    // byte order matters: on little-endian machines, PyO3 0.30 takes big-endian
+    // buffers for native ones.
     let native = py
         .import("numpy")?
         .call_method1("require", (obj, dtype, "CA"))?
         // flat, because PyO3 can't read a buffer without dimensions
-        .call_method1("reshape", (-1,))?;
+        .call_method1("reshape", (-1,))?
+        // numpy 1 can keep an explicit "<" in the dtype, which PyO3 refuses
+        .call_method1("view", (dtype,))?;
     PyBuffer::<T>::get(&native)?.to_vec(py)
 }
 
