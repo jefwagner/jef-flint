@@ -34,3 +34,8 @@ Decided by jef later:
 13. **Any divisor containing zero gives `[-inf, inf]`** (2026-12-26), even if
     zero is only one of its bounds. Simple is preferred; the tighter one-sided
     range replaces it only if a benchmark shows it is as fast (`backlog.md`).
+14. **`[-inf, inf] * 0` is `[-inf, inf]`** (2026-12-26). In general, a product
+    that comes out NaN without a NaN operand gives `[-inf, inf]`. The IEEE
+    1788 drafts give `[0, 0]`, but here `[-inf, inf]` can also come from
+    `1/0`, where no true answer exists. The wide result contains 0, so it is
+    safe in both cases. `flint(inf) * 0` is still ±5e-324.

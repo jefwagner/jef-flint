@@ -246,9 +246,8 @@ def test_division_by_zero():
     assert math.isnan(f.lb) and math.isnan(f.ub)
 
 
-def test_everything_times_zero_is_nan():
-    f = (flint(1) / 0) * 0
-    assert math.isnan(f.lb) and math.isnan(f.ub)
+def test_everything_times_zero_is_everything():
+    assert bounds((flint(1) / 0) * 0) == (-math.inf, math.inf)
 
 
 # ---- repr and hash ----
