@@ -4,9 +4,10 @@ import random
 import sys
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
-from jef_flint import flint
+from jef_flint import flint, flint_array
 
 TINY = math.ulp(0.0)  # the smallest positive float, 5e-324
 MAX = sys.float_info.max
@@ -288,3 +289,50 @@ def test_is_not_hashable():
         hash(flint(1))
     with pytest.raises(TypeError):
         {flint(1)}
+
+
+# ---- numpy scalars ----
+
+
+@pytest.mark.parametrize("dtype", ["i1", "i2", "i4", "i8", "u1", "u2", "u4", "u8"])
+def test_numpy_integers_are_like_ints(dtype):
+    info = np.iinfo(dtype)
+    for value in [int(info.min), 0, 7, int(info.max)]:
+        assert bounds(flint(np.dtype(dtype).type(value))) == bounds(flint(value))
+
+
+def test_numpy_float64_is_like_a_float():
+    assert bounds(flint(np.float64(0.1))) == bounds(flint(0.1))
+
+
+def test_numpy_float32_is_widened_by_a_float32_ulp():
+    x = np.float32(0.1)
+    down, up = np.nextafter(x, np.float32(-1)), np.nextafter(x, np.float32(1))
+    assert bounds(flint(x)) == (float(down), float(up))
+    assert contains(flint(x), Fraction(1, 10))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.True_,
+        np.float16(1),
+        np.longdouble(1),
+        np.complex64(1),
+        np.str_("1"),
+        np.timedelta64(1, "s"),
+        np.array(1.0),
+        np.array([1.0]),
+    ],
+    ids=lambda x: type(x).__name__,
+)
+def test_other_numpy_values_raise_type_error(value):
+    with pytest.raises(TypeError):
+        flint(value)
+
+
+def test_flint_times_ndarray_is_a_flint_array():
+    x = np.array([1.0, 2.0])
+    for result in [x * flint(2), flint(2) * x]:
+        assert type(result) is flint_array
+        assert (result == np.array([2.0, 4.0])).all()

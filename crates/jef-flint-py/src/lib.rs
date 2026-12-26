@@ -5,6 +5,10 @@
 
 use pyo3::prelude::*;
 
+mod array;
+mod export;
+mod numpy;
+mod operand;
 mod scalar;
 
 /// The compiled half of the `jef_flint` Python package.
@@ -12,6 +16,8 @@ mod scalar;
 mod _jef_flint {
     use super::*;
 
+    #[pymodule_export]
+    use crate::array::PyFlintArray;
     #[pymodule_export]
     use crate::scalar::PyFlint;
 
