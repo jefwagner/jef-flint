@@ -254,35 +254,24 @@ where
     /// `[1/4, inf]`, and 0 divided by an interval around 0 is 0. A divisor of
     /// exactly 0 gives `[-inf, inf]`, also for 0/0. NaN if either is NaN.
     fn div(self, rhs: Rhs) -> Flint<T> {
-        let mut rhs: Flint<T> = rhs.into();
-        let zero = T::zero();
-        if rhs.lb <= zero && rhs.ub >= zero {
-            if self.is_nan() {
-                return self;
-            }
-            let is_inside = rhs.lb < zero && rhs.ub > zero;
-            let is_zero = rhs.lb == rhs.ub;
-            if is_zero || (is_inside && !(self.lb == zero && self.ub == zero)) {
-                return Flint {
-                    lb: T::neg_infinity(),
-                    ub: T::infinity(),
-                };
-            }
-            // +0 as the lower bound, -0 as the upper bound
-            rhs = Flint {
-                lb: rhs.lb + zero,
-                ub: -(zero - rhs.ub),
-            };
-        }
-        let q1 = self.lb / rhs.lb;
-        let q2 = self.lb / rhs.ub;
-        let q3 = self.ub / rhs.lb;
-        let q4 = self.ub / rhs.ub;
-        let lo = q1.min(q2).min(q3).min(q4);
-        let hi = q1.max(q2).max(q3).max(q4);
+        let rhs: Flint<T> = rhs.into();
+        let (zero, inf) = (T::zero(), T::infinity());
+        // Without branches, so that loops over scalars can use SIMD.
+        let is_inside = (rhs.lb < zero) & (rhs.ub > zero);
+        let is_nonzero = (self.lb < zero) | (self.ub > zero);
+        let is_zero = (rhs.lb == zero) & (rhs.ub == zero);
+        let is_everything = ((is_inside & is_nonzero) | is_zero) & (self.lb <= self.ub);
+        // +0 as the lower bound, -0 as the upper bound
+        let (rlb, rub) = (rhs.lb + zero, -(zero - rhs.ub));
+        let q1 = self.lb / rlb;
+        let q2 = self.lb / rub;
+        let q3 = self.ub / rlb;
+        let q4 = self.ub / rub;
+        let lo = q1.min(q2).min(q3).min(q4).nd();
+        let hi = q1.max(q2).max(q3).max(q4).nu();
         Flint {
-            lb: lo.nd(),
-            ub: hi.nu(),
+            lb: if is_everything { -inf } else { lo },
+            ub: if is_everything { inf } else { hi },
         }
     }
 }
@@ -474,19 +463,29 @@ macro_rules! impl_simd_div {
             #[inline]
             fn div_bounds(slb: Self, sub: Self, rlb: Self, rub: Self) -> (Self, Self) {
                 let zero = Simd::splat(0.0);
-                let nan = slb.is_nan() | sub.is_nan();
-                let is_inside = rlb.simd_lt(zero) & rub.simd_gt(zero);
-                let is_zero = rlb.simd_eq(zero) & rub.simd_eq(zero);
-                let self_is_zero = slb.simd_eq(zero) & sub.simd_eq(zero);
-                let everything = (is_zero | (is_inside & !self_is_zero)) & !nan;
-                // +0 as the lower bound, -0 as the upper bound
-                let (rlb, rub) = (rlb + zero, -(zero - rub));
+                let has_zero = rlb.simd_le(zero) & rub.simd_ge(zero);
+                // mostly there is no zero in any lane, and nothing special to do
+                let is_special = has_zero.any();
+                let (rlb, rub) = if is_special {
+                    // +0 as the lower bound, -0 as the upper bound
+                    (rlb + zero, -(zero - rub))
+                } else {
+                    (rlb, rub)
+                };
                 let q1 = slb / rlb;
                 let q2 = slb / rub;
                 let q3 = sub / rlb;
                 let q4 = sub / rub;
                 let lo = q1.simd_min(q2).simd_min(q3).simd_min(q4).nd();
                 let hi = q1.simd_max(q2).simd_max(q3).simd_max(q4).nu();
+                if !is_special {
+                    return (lo, hi);
+                }
+                let is_inside = rlb.simd_lt(zero) & rub.simd_gt(zero);
+                let is_zero = rlb.simd_eq(rub);
+                let self_is_zero = slb.simd_eq(zero) & sub.simd_eq(zero);
+                let nan = slb.is_nan() | sub.is_nan();
+                let everything = has_zero & (is_zero | (is_inside & !self_is_zero)) & !nan;
                 (
                     everything.select(Simd::splat($T::NEG_INFINITY), lo),
                     everything.select(Simd::splat($T::INFINITY), hi),
