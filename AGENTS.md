@@ -6,7 +6,8 @@
 to be used from Python as `jef_flint`. A flint holds a lower and an upper
 bound meant to contain the exact result of a computation; every inexact
 operation rounds the bounds outward by one ULP. The Rust crate has scalars,
-arrays, comparisons, arithmetic, elementary functions and 4×4 linear algebra.
+flat and n-dimensional arrays, comparisons, arithmetic, elementary functions
+and 4×4 linear algebra.
 
 It exists to make floating-point equality meaningful: `flint(0.2)*3 ==
 flint(0.6)` is true because equality means the intervals overlap ("could be
@@ -22,12 +23,13 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (257 tests). Its `+ - * /` contain the exact result, also
+core crate works (351 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero; its elementary functions have known
 containment gaps, at the top of `backlog.md`. From Python (3.11 and later),
 `jef_flint.flint` is an immutable scalar with `+ - * /`, negation and
-comparison (78 tests). Nothing is released. Next: design arrays and numpy
-conversion, in control.
+comparison (78 tests). Nothing is released. The core has n-dimensional arrays;
+next is their Python class and numpy conversion, designed in
+`notes/nd-arrays.md`.
 
 ## System layout
 
@@ -56,7 +58,8 @@ conversion, in control.
   `Dockerfile`: it bakes in the pinned nightly and uv Pythons 3.11–3.14.
 - `notes/` — lasting knowledge; `notes/decisions.md` holds the decisions this
   repo started from, `notes/first-binding.md` what the scalar binding showed
-  about the core and how it differs from numpy-flint. `notes/from-control/`
+  about the core and how it differs from numpy-flint, `notes/nd-arrays.md` the
+  design of the n-dimensional arrays and their binding. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -77,7 +80,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 257 passed, all in the core
+cargo test --workspace     # 351 passed, all in the core
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -132,17 +135,24 @@ arithmetic vectorises:
 | `FlintArray<T, N>` | Owned fixed-size array; `N` encodes shape (e.g. 16 for 4×4) |
 | `FlintVec<T>` | Owned heap-allocated array |
 | `FlintView<'a, T>` / `FlintViewMut<'a, T>` | Borrowed slice of an array or vec |
+| `FlintNDArray<T, N>` | `FlintArray` with a shape; `N` is the element count |
+| `FlintNDVec<T>` | `FlintVec` with a shape; can't grow |
+| `FlintNDView<'a, T>` / `FlintNDViewMut<'a, T>` | Borrowed, with a shape and strides |
 
-`FlintSoA` / `FlintSoAMut` are the shared traits over the array-like types. No
-type carries shape or stride metadata; multi-dimensional meaning comes from
-`N` and the methods built on it. Rationale and TODO list: `notes.md`.
+`FlintSoA` / `FlintSoAMut` are the shared traits over the flat array types,
+which carry no shape: multi-dimensional meaning there comes from `N` and the
+methods built on it. `FlintND` is the shared trait over the `ND` types. They
+are row-major with at most 8 dimensions, and only the views have strides.
+Rationale and TODO list: `notes.md` and `notes/nd-arrays.md`.
 
 **Layout.** `src/lib.rs` (feature flags, type definitions, SoA traits),
 `next_up_down.rs` (`NextUpDown`: scalar, SIMD, array, Vec), `fmt.rs`
 (Display/Debug: shortest number inside the interval), `conv.rs` (From/Into,
 creation macros), `cmp.rs` (PartialEq/PartialOrd), `arith.rs` (operators,
 scalar/array broadcasting), `linalg.rs` (4×4 linear algebra, `IDENTITY_4X4`),
-`math.rs` (elementary functions). Deps: `num-traits`, `ryu`; edition 2024.
+`math.rs` (elementary functions), `nd/` (the `ND` types: `mod.rs` owned types
+and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`).
+Deps: `num-traits`, `ryu`; edition 2024.
 
 **Style.**
 - `rustfmt` defaults (no `rustfmt.toml`), 4-space indentation, trailing commas

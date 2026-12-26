@@ -21,9 +21,13 @@ total)
 * `FlintView` A reference type where the lower and upper bounds are slices borrowed from
   either a FlintArray or FlintVec.
 
-Decision: No shape/stride metadata on any type. Multi-dimensional semantics (e.g. 4×4
+Decision: No shape/stride metadata on any of these flat types. Multi-dimensional semantics (e.g. 4×4
 matrix) are encoded in the const generic N and in the methods defined on top of it.
 This keeps FlintArray Copy, layout simple, and SIMD straightforward.
+
+Arrays with a runtime shape are separate types in `src/nd/`, added as the counterpart
+of numpy's ndarray: `FlintNDArray`, `FlintNDVec`, `FlintNDView` and `FlintNDViewMut`.
+The design and its reasons are in `notes/nd-arrays.md` at the top of the repo.
 
 In addition, I would like to implement
 * Formatting to print out the shortest number possible in the range
@@ -135,6 +139,14 @@ since they are likely common operations when working in 3D with homogenous coord
     - FlintViewMut: non-assign delegates to FlintView; assign ops with Simd::splat in-place
     - impl_row_col_wise! macro: row_wise_*/col_wise_* named methods on FlintArray<T,16>
       row-wise: rhs[i/4], col-wise: rhs[i%4]; all 4 ops; SIMD<T,16> for both f32 and f64
+
+### N-dimensional arrays
+
+[x] Types that carry a shape, with views, slicing, transposing and assignment
+[x] Arithmetic and comparison for the same shape or a scalar
+[x] Formatting (one line, nested brackets)
+[_] Broadcasting by numpy's rule
+[_] Elementary functions, linear algebra and reductions
 
 ### Basic linear algebra
 

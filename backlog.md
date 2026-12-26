@@ -25,12 +25,16 @@ Ideas and known problems, most important first. Triaged in planning.
   rules, scalar and SIMD. If the proper range is as fast, use it; otherwise
   keep the simple rule.
 
-- **Arrays and numpy conversion in Python,** including where an array's shape
-  is kept (the Rust types carry none). Gets its own design session in
-  control first.
+- **Arrays and numpy conversion in Python.** The next run: bind `FlintNDVec`
+  as a Python class, with `from_numpy`, `from_bounds`, `.lb`, `.ub`, slicing,
+  assignment, arithmetic and comparison. The design is agreed, in
+  `notes/nd-arrays.md`. Only the name of the class is open.
 
 - **`bool(flint(0))` is `True`,** Python's default for any object. To decide:
   what "is zero" means for an interval. numpy-flint gives `False`.
+
+- **Broadcasting by numpy's rule,** for example `(100, 3)` with `(3,)`. Arrays
+  now take the same shape or a scalar, which is a subset of it.
 
 ## Small
 

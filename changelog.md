@@ -2,6 +2,23 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: n-dimensional arrays in the core
+
+The core crate has arrays that carry a shape, ready to be bound to Python as
+the counterpart of numpy's ndarray. Python can't reach them yet.
+
+- **New types:** `FlintNDArray` (inline), `FlintNDVec` (heap), and
+  `FlintNDView` and `FlintNDViewMut` (borrowed, with strides). They can be
+  reshaped, sliced, transposed, assigned to, compared and printed.
+- **Arithmetic and comparison** take the same shape or a scalar, and give the
+  same bounds as the scalar operators, bit for bit.
+- **`[-inf, inf] * 0` is now `[-inf, inf]`,** not NaN, so
+  `(flint(1)/0)*0` no longer loses the exact result (decision 14). Array
+  multiplication became about 7% slower.
+- **The Python design is settled** and recorded in `notes/nd-arrays.md`.
+
+Tests: 351 in Rust and 78 in Python.
+
 ## 2026-12-26: the three core bugs are fixed
 
 Scalar and array `+ - * /` now keep the exact result inside the bounds under
