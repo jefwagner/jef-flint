@@ -231,9 +231,15 @@ where
 // -----------------------------------------------------------------------
 // Division
 // Evaluates all four boundary quotients (same pattern as multiplication).
-// They only bound the result if the divisor does not contain zero: near
-// zero the quotient grows without limit, between the boundary values. So a
-// divisor containing zero, even only as a bound, gives [-inf, inf].
+// If the divisor contains zero, only its nonzero numbers count:
+// - Zero is one of its bounds: the quotients at that bound are infinite, with
+//   the sign of the numbers next to it. The sign of the zero takes care of that,
+//   so it is made +0 for a lower and -0 for an upper bound. 0/0 is NaN, which
+//   min and max skip.
+// - Zero is inside: the quotient grows without limit on both sides, which gives
+//   [-inf, inf]. But zero divided by such an interval is zero.
+// - The divisor is exactly zero: there is no quotient at all. That gives
+//   [-inf, inf] too, which stands for "no information".
 // -----------------------------------------------------------------------
 
 impl<T, Rhs> Div<Rhs> for Flint<T>
@@ -242,18 +248,30 @@ where
     Rhs: Into<Flint<T>>,
 {
     type Output = Flint<T>;
-    /// Divide two intervals using all four boundary quotients. Gives
-    /// `[-inf, inf]` if the divisor contains zero, and NaN if either is NaN.
+    /// Divide two intervals using all four boundary quotients.
+    ///
+    /// Only the nonzero numbers in the divisor count: `1 / [0, 4]` is
+    /// `[1/4, inf]`, and 0 divided by an interval around 0 is 0. A divisor of
+    /// exactly 0 gives `[-inf, inf]`, also for 0/0. NaN if either is NaN.
     fn div(self, rhs: Rhs) -> Flint<T> {
-        let rhs: Flint<T> = rhs.into();
-        if rhs.lb <= T::zero() && rhs.ub >= T::zero() {
-            return if self.is_nan() {
-                self
-            } else {
-                Flint {
+        let mut rhs: Flint<T> = rhs.into();
+        let zero = T::zero();
+        if rhs.lb <= zero && rhs.ub >= zero {
+            if self.is_nan() {
+                return self;
+            }
+            let is_inside = rhs.lb < zero && rhs.ub > zero;
+            let is_zero = rhs.lb == rhs.ub;
+            if is_zero || (is_inside && !(self.lb == zero && self.ub == zero)) {
+                return Flint {
                     lb: T::neg_infinity(),
                     ub: T::infinity(),
-                }
+                };
+            }
+            // +0 as the lower bound, -0 as the upper bound
+            rhs = Flint {
+                lb: rhs.lb + zero,
+                ub: -(zero - rhs.ub),
             };
         }
         let q1 = self.lb / rhs.lb;
@@ -455,10 +473,14 @@ macro_rules! impl_simd_div {
         impl<const N: usize> SimdDiv for Simd<$T, N> {
             #[inline]
             fn div_bounds(slb: Self, sub: Self, rlb: Self, rub: Self) -> (Self, Self) {
-                // a divisor containing zero gives [-inf, inf], unless self is NaN
                 let zero = Simd::splat(0.0);
                 let nan = slb.is_nan() | sub.is_nan();
-                let everything = rlb.simd_le(zero) & rub.simd_ge(zero) & !nan;
+                let is_inside = rlb.simd_lt(zero) & rub.simd_gt(zero);
+                let is_zero = rlb.simd_eq(zero) & rub.simd_eq(zero);
+                let self_is_zero = slb.simd_eq(zero) & sub.simd_eq(zero);
+                let everything = (is_zero | (is_inside & !self_is_zero)) & !nan;
+                // +0 as the lower bound, -0 as the upper bound
+                let (rlb, rub) = (rlb + zero, -(zero - rub));
                 let q1 = slb / rlb;
                 let q2 = slb / rub;
                 let q3 = sub / rlb;
@@ -2724,22 +2746,24 @@ mod test {
 
     #[test]
     fn test_div_by_interval_containing_zero() {
-        for a in [(1.0, 2.0), (-2.0, -1.0), (-1.0, 1.0), (0.0, 0.0)] {
+        for a in [(1.0, 2.0), (-2.0, -1.0), (-1.0, 1.0)] {
             assert_eq!(EVERYTHING, div_bounds(a, (-1.0, 2.0)));
         }
+        // 0 divided by anything but 0 is 0
+        assert_eq!((-TINY, TINY), div_bounds((0.0, 0.0), (-1.0, 2.0)));
     }
 
     #[test]
     fn test_div_by_interval_touching_zero() {
-        for b in [
-            (0.0, 1.0),
-            (-1.0, 0.0),
-            (0.0, 0.0),
-            (-0.0, 1.0),
-            (-1.0, -0.0),
-        ] {
-            assert_eq!(EVERYTHING, div_bounds((1.0, 2.0), b));
+        for b in [(0.0, 1.0), (-0.0, 1.0)] {
+            let q = div_bounds((1.0, 2.0), b);
+            assert_eq!((1.0.nd(), f64::INFINITY), q);
         }
+        for b in [(-1.0, 0.0), (-1.0, -0.0)] {
+            let q = div_bounds((1.0, 2.0), b);
+            assert_eq!((f64::NEG_INFINITY, (-1.0).nu()), q);
+        }
+        assert_eq!(EVERYTHING, div_bounds((1.0, 2.0), (0.0, 0.0)));
     }
 
     #[test]

@@ -129,28 +129,20 @@ def integers(c, d):
     return pairs
 
 
-def has_negative_odd(c, d):
-    """Whether [c, d] contains -1, -3, ..."""
-    if c == -INF:
-        return True
-    return any(n < 0 and parity == 1 for n, parity in integers(c, min(d, mp.mpf(0))))
-
-
 def powf(a, b, c, d):
     """The range of x**y over all the pairs for which it exists."""
-    if a == b == 0 and c < 0 and has_negative_odd(c, d):
-        return EVERYTHING
     values = []
-    if b > 0 or a == b == 0:
+    if b > 0:
         values += [power(x, y) for x in (max(a, mp.mpf(0)), b) for y in (c, d)]
-    elif b == 0 and d > 0:
-        values.append(mp.mpf(0))
+    elif b == 0:
+        # 0 itself, with the exponents from 0 up
+        values += [power(b, y) for y in (max(c, mp.mpf(0)), d) if d >= 0]
     if a < 0:
         # the negative numbers, those next to 0 included
         for size in (-a, max(-b, mp.mpf(0))):
             values += [(-1) ** parity * power(size, n) for n, parity in integers(c, d)]
     if not values and b == 0:
-        values = [INF]
+        return EVERYTHING
     return (min(values), max(values)) if values else None
 
 
@@ -189,12 +181,28 @@ def atan2(a, b, c, d):
 
 
 def log_base(a, b, c, d):
-    if b < 0 or c <= 0:
+    """The range over all bases above 0 except 1, each side of 1 on its own."""
+    if b < 0 or d < 0:
         return None
-    if c <= 1 <= d or (d == INF and (a <= 0 or b == INF)):
-        return EVERYTHING
-    values = [log(x) / log(base) for x in (max(a, mp.mpf(0)), b) for base in (c, d)]
-    return min(values), max(values)
+    a = max(a, mp.mpf(0))
+    values = []
+    for sign, first, last in ((-1, max(c, mp.mpf(0)), min(d, mp.mpf(1))), (1, max(c, mp.mpf(1)), d)):
+        if first > last or (first == last and first in (0, 1)):
+            continue
+        # the size of the base's logarithm, where 0 and INF are only approached
+        sizes = (abs(log(first)), abs(log(last)))
+        for x in (log(a), log(b)):
+            for size in sizes:
+                if x == 0:
+                    values.append(mp.mpf(0))
+                elif abs(x) == size == INF:
+                    # anything up to the limit, but only the limit for a single number
+                    values += [sign * mp.sign(x) * INF] + [mp.mpf(0)] * (a < b)
+                elif abs(x) == INF or size == 0:
+                    values.append(sign * mp.sign(x) * INF)
+                else:
+                    values.append(sign * x / size)
+    return (min(values), max(values)) if values else EVERYTHING
 
 
 def increasing(f, low=-INF, high=INF):
@@ -274,7 +282,9 @@ def check(line, kind):
         doubtful = name == "tan" and inputs[1] - inputs[0] >= mp.pi * (1 - 4 * mp.mpf(float(np.finfo(kind).eps)))
         verdict = "wide" if width > 2 and not (doubtful and (lb, ub) == (-math.inf, math.inf)) else "good"
         if name == "log":
-            return name, form, "good", width, shown
+            # its width is only bounded in the tests, but it has to be a range
+            is_wide = (lb == -math.inf and lo != -INF) or (ub == math.inf and hi != INF)
+            return name, form, "wide" if is_wide else "good", width, shown
         # an odd exponent that is no float can be off by 1, which makes it wider
         a, _, c, d = inputs if name == "powf" else (0, 0, 0, 0)
         if a < 0 and c < d and max(abs(c), abs(d)) >= 2 / float(np.finfo(kind).eps):
