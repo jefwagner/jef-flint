@@ -219,8 +219,9 @@ where
 // -----------------------------------------------------------------------
 // Division
 // Evaluates all four boundary quotients (same pattern as multiplication).
-// Division by a zero-straddling interval yields ±infinity naturally via
-// IEEE 754; no special casing is required.
+// They only bound the result if the divisor does not contain zero: near
+// zero the quotient grows without limit, between the boundary values. So a
+// divisor containing zero, even only as a bound, gives [-inf, inf].
 // -----------------------------------------------------------------------
 
 impl<T, Rhs> Div<Rhs> for Flint<T>
@@ -229,9 +230,20 @@ where
     Rhs: Into<Flint<T>>,
 {
     type Output = Flint<T>;
-    /// Divide two intervals using all four boundary quotients.
+    /// Divide two intervals using all four boundary quotients. Gives
+    /// `[-inf, inf]` if the divisor contains zero, and NaN if either is NaN.
     fn div(self, rhs: Rhs) -> Flint<T> {
         let rhs: Flint<T> = rhs.into();
+        if rhs.lb <= T::zero() && rhs.ub >= T::zero() {
+            return if self.is_nan() {
+                self
+            } else {
+                Flint {
+                    lb: T::neg_infinity(),
+                    ub: T::infinity(),
+                }
+            };
+        }
         let q1 = self.lb / rhs.lb;
         let q2 = self.lb / rhs.ub;
         let q3 = self.ub / rhs.lb;
@@ -2695,6 +2707,66 @@ mod test {
         for (i, e) in expected2.iter().enumerate() {
             assert!(result2.lb[i] <= *e && *e <= result2.ub[i]);
         }
+    }
+
+    // ---- Division by an interval containing zero ----
+
+    const EVERYTHING: (f64, f64) = (f64::NEG_INFINITY, f64::INFINITY);
+    const TINY: f64 = 5e-324;
+
+    fn div_bounds(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+        let q = Flint { lb: a.0, ub: a.1 } / Flint { lb: b.0, ub: b.1 };
+        (q.lb, q.ub)
+    }
+
+    #[test]
+    fn test_div_by_interval_containing_zero() {
+        for a in [(1.0, 2.0), (-2.0, -1.0), (-1.0, 1.0), (0.0, 0.0)] {
+            assert_eq!(EVERYTHING, div_bounds(a, (-1.0, 2.0)));
+        }
+    }
+
+    #[test]
+    fn test_div_by_interval_touching_zero() {
+        for b in [(0.0, 1.0), (-1.0, 0.0), (0.0, 0.0), (-0.0, 1.0), (-1.0, -0.0)] {
+            assert_eq!(EVERYTHING, div_bounds((1.0, 2.0), b));
+        }
+    }
+
+    #[test]
+    fn test_div_by_smallest_nonzero_is_not_special() {
+        let q = div_bounds((1.0, 1.0), (TINY, 1.0));
+        assert_eq!((1.0.nd(), f64::INFINITY), q);
+        let q = div_bounds((1.0, 1.0), (-1.0, -TINY));
+        assert_eq!((f64::NEG_INFINITY, (-1.0).nu()), q);
+    }
+
+    #[test]
+    fn test_div_nan_and_zero() {
+        let nan = (f64::NAN, f64::NAN);
+        for (a, b) in [(nan, (-1.0, 1.0)), (nan, (0.0, 0.0)), ((1.0, 2.0), nan)] {
+            let q = div_bounds(a, b);
+            assert!(q.0.is_nan() && q.1.is_nan());
+        }
+    }
+
+    #[test]
+    fn test_div_by_zero_all_scalar_forms() {
+        let one = Flint::<f64> { lb: 1.0, ub: 1.0 };
+        let zero = Flint::<f64> { lb: -1.0, ub: 1.0 };
+        let q = one.as_ref() / zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut q = one;
+        q /= zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut x = one;
+        let q = x.as_mut() / zero;
+        assert_eq!(EVERYTHING, (q.lb, q.ub));
+        let mut m = x.as_mut();
+        m /= zero;
+        assert_eq!(EVERYTHING, (x.lb, x.ub));
+        let q = Flint::<f32> { lb: 1.0, ub: 1.0 } / Flint::<f32> { lb: -1.0, ub: 1.0 };
+        assert_eq!((f32::NEG_INFINITY, f32::INFINITY), (q.lb, q.ub));
     }
 
     // ---- Overflow ----

@@ -4,17 +4,14 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Core bugs
 
-Found on 2026-12-25; fix them in the session after the first binding. Each
-has a strict `xfail` test in `tests/test_scalar.py`: remove the marker with
-the fix. The first breaks containment, in the scalar and array operators.
+Found on 2026-12-25; fix them in the session after the first binding. The
+second has a strict `xfail` test in `tests/test_scalar.py`: remove the marker
+with the fix. The first breaks containment.
 
-- **Division by an interval that contains zero.** `Div` takes the smallest
-  and largest of the four boundary quotients, which is wrong when zero lies
-  inside the divisor. `1.0/(1.0-1.0)` gives about ±3e15, but the divisor
-  contains 1e-20, whose reciprocal is 1e20. The comment above `Div` in
-  `arith.rs` says no special case is needed; it is. To decide: what to return
-  (probably `[-inf, inf]`), and what a divisor with zero as one of its bounds
-  gives.
+- **Array division by an interval that contains zero.** The scalar `Div`
+  gives `[-inf, inf]`, but the array operators in `arith.rs` still take the
+  smallest and largest of the four boundary quotients, which is wrong when
+  zero lies inside the divisor. Python can't reach them yet.
 - **Negative numbers print long.** `flint(-1.5)` prints as
   `-1.4999999999999998`, because `Display` in `fmt.rs` shortens the upper
   bound toward zero, which leaves a negative interval. Containment holds; the

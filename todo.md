@@ -16,7 +16,7 @@ fix removes its entry from `backlog.md`.
     NaN stays NaN.
   - The tests in `next_up_down.rs`, `conv.rs` and `test_scalar.py` that pin
     the old rule change; no other test should.
-- [ ] **2. Make scalar division by an interval containing zero contained.** It
+- [x] **2. Make scalar division by an interval containing zero contained.** It
   returns `[-inf, inf]`, also when zero is only a bound of the divisor or the
   whole divisor (decided by jef). NaN in either operand still gives NaN.
   - The wrong comment above `Div` in `arith.rs` is corrected.

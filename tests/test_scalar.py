@@ -156,17 +156,12 @@ def test_int_too_big_for_a_float_raises_overflow_error():
         flint(1) == 10**400
 
 
-# Known containment bugs in the core, at the top of backlog.md. Strict: once
-# the core is fixed these fail until the marker is removed.
-
-
 def test_a_difference_can_contain_zero():
     d = flint(1.0) - 1.0
     assert contains(d, 0)
     assert contains(d, Fraction(1e-20))
 
 
-@pytest.mark.xfail(strict=True, reason="core bug: divisor contains zero (backlog)")
 def test_division_by_interval_containing_zero_is_contained():
     d = flint(1.0) - 1.0
     assert contains(1.0 / d, 1 / Fraction(1e-20))
@@ -245,9 +240,15 @@ def test_infinity_times_zero_is_zero():
 
 
 def test_division_by_zero():
-    assert bounds(flint(1) / 0) == (MAX, math.inf)
-    assert bounds(flint(1) / 0.0) == (-math.inf, math.inf)
-    assert math.isnan((flint(0) / 0).lb)
+    for f in [flint(1) / 0, flint(1) / 0.0, flint(0) / 0, 1 / flint(0)]:
+        assert bounds(f) == (-math.inf, math.inf)
+    f = flint(math.nan) / 0
+    assert math.isnan(f.lb) and math.isnan(f.ub)
+
+
+def test_everything_times_zero_is_nan():
+    f = (flint(1) / 0) * 0
+    assert math.isnan(f.lb) and math.isnan(f.ub)
 
 
 # ---- repr and hash ----
