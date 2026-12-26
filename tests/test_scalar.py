@@ -1,6 +1,7 @@
 import math
 import operator
 import random
+import sys
 from fractions import Fraction
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from jef_flint import flint
 
 TINY = math.ulp(0.0)  # the smallest positive float, 5e-324
+MAX = sys.float_info.max
 OPERATORS = [operator.add, operator.sub, operator.mul, operator.truediv]
 COMPARISONS = [operator.eq, operator.lt, operator.le, operator.gt, operator.ge]
 
@@ -170,7 +172,6 @@ def test_division_by_interval_containing_zero_is_contained():
     assert contains(1.0 / d, 1 / Fraction(1e-20))
 
 
-@pytest.mark.xfail(strict=True, reason="core bug: overflow (backlog)")
 def test_overflow_is_contained():
     assert contains(flint(1e308) * 10.0, Fraction(1e308) * 10)
 
@@ -226,19 +227,25 @@ def test_float_zero_is_widened(zero):
     assert bounds(flint(zero)) == (-TINY, TINY)
 
 
-def test_infinity_is_not_widened():
-    assert bounds(flint(math.inf)) == (math.inf, math.inf)
-    assert bounds(flint(-math.inf)) == (-math.inf, -math.inf)
-
-
-def test_indeterminate_forms_are_nan():
+def test_infinity_means_too_big_for_a_float():
     inf = flint(math.inf)
-    for f in [inf - inf, inf * 0]:
-        assert math.isnan(f.lb) and math.isnan(f.ub)
+    assert bounds(inf) == (MAX, math.inf)
+    assert bounds(flint(-math.inf)) == (-math.inf, -MAX)
+    assert -inf < flint(1) < inf
+    assert inf == flint(MAX)
+
+
+def test_infinity_minus_infinity_is_everything():
+    inf = flint(math.inf)
+    assert bounds(inf - inf) == (-math.inf, math.inf)
+
+
+def test_infinity_times_zero_is_zero():
+    assert bounds(flint(math.inf) * 0) == (-TINY, TINY)
 
 
 def test_division_by_zero():
-    assert bounds(flint(1) / 0) == (math.inf, math.inf)
+    assert bounds(flint(1) / 0) == (MAX, math.inf)
     assert bounds(flint(1) / 0.0) == (-math.inf, math.inf)
     assert math.isnan((flint(0) / 0).lb)
 

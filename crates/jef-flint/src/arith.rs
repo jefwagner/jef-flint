@@ -2696,4 +2696,40 @@ mod test {
             assert!(result2.lb[i] <= *e && *e <= result2.ub[i]);
         }
     }
+
+    // ---- Overflow ----
+
+    #[test]
+    fn test_overflow_is_contained() {
+        let big: Flint<f64> = 1e308.into();
+        let max: Flint<f64> = f64::MAX.into();
+        for f in [big * 10.0, max + max, max - (-max), big / 0.1] {
+            assert_eq!((f64::MAX, f64::INFINITY), (f.lb, f.ub));
+        }
+        for f in [-big * 10.0, -max - max, -max + (-max), -big / 0.1] {
+            assert_eq!((f64::NEG_INFINITY, f64::MIN), (f.lb, f.ub));
+        }
+    }
+
+    #[test]
+    fn test_array_overflow_matches_scalar() {
+        // 11 elements: 8 in the SIMD lanes, 3 in the remainder
+        let x: Vec<f64> = (0..11)
+            .map(|i| if i % 2 == 0 { 1e308 } else { -1e308 })
+            .collect();
+        let a = FlintVec::<f64> {
+            lb: x.nd(),
+            ub: x.nu(),
+        };
+        let ten: Flint<f64> = 10.0.into();
+        let result = a * ten;
+        for (i, x) in x.iter().enumerate() {
+            let expected = Flint::<f64>::from(*x) * ten;
+            assert_eq!(
+                (expected.lb, expected.ub),
+                (result.lb[i], result.ub[i])
+            );
+            assert!(expected.lb.is_finite() || expected.ub.is_finite());
+        }
+    }
 }
