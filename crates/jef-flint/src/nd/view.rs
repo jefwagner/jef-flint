@@ -1,0 +1,450 @@
+//! Borrowed n-dimensional views, with strides.
+
+use super::shape::{AxisIndex, Layout, Shape};
+use super::{FlintND, FlintNDVec};
+use crate::{Flint, FlintVec, FlintView};
+
+/// A borrowed n-dimensional view of flints.
+///
+/// The element at index `(i, j, ...)` is at position
+/// `offset + i * strides[0] + j * strides[1] + ...` in both slices of bounds.
+/// Strides count elements, not bytes, and can be negative.
+#[derive(Debug)]
+pub struct FlintNDView<'a, T> {
+    lb: &'a [T],
+    ub: &'a [T],
+    layout: Layout,
+}
+
+// Not derived, because that would need `T: Copy`.
+impl<T> Copy for FlintNDView<'_, T> {}
+impl<T> Clone for FlintNDView<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, T: Copy> FlintNDView<'a, T> {
+    /// A view of the elements that `layout` picks out of the bounds.
+    pub(super) fn new(lb: &'a [T], ub: &'a [T], layout: Layout) -> Self {
+        FlintNDView { lb, ub, layout }
+    }
+
+    /// The slice that holds the lower bounds. It can hold others too: use
+    /// [`strides`](Self::strides) and [`offset`](Self::offset) to find those of
+    /// this view.
+    pub fn lb(&self) -> &'a [T] {
+        self.lb
+    }
+
+    /// The slice that holds the upper bounds, laid out like
+    /// [`lb`](Self::lb).
+    pub fn ub(&self) -> &'a [T] {
+        self.ub
+    }
+
+    /// The distance between neighbours along each axis, in elements.
+    pub fn strides(&self) -> &[isize] {
+        self.layout.strides()
+    }
+
+    /// The position of the first element in the slices of bounds.
+    pub fn offset(&self) -> usize {
+        self.layout.offset()
+    }
+
+    /// One element; `FlintND::get` for all the types.
+    pub(super) fn element(&self, index: &[usize]) -> Option<Flint<T>> {
+        self.layout.position(index).map(|p| self.at(p))
+    }
+
+    /// The element at a position in the slices of bounds.
+    fn at(&self, position: usize) -> Flint<T> {
+        Flint {
+            lb: self.lb[position],
+            ub: self.ub[position],
+        }
+    }
+
+    /// A view of a part of this one, without copying. Missing trailing axes
+    /// are taken whole.
+    ///
+    /// Gives `None` if there are more indices than axes, if an index or slice
+    /// goes outside its axis, or if a step is 0.
+    pub fn slice(self, index: &[AxisIndex]) -> Option<Self> {
+        let layout = self.layout.slice(index)?;
+        Some(FlintNDView { layout, ..self })
+    }
+
+    /// The view with its axes in reverse order, without copying.
+    pub fn transpose(self) -> Self {
+        let layout = self.layout.transpose();
+        FlintNDView { layout, ..self }
+    }
+
+    /// The elements as a flat view, if they are next to each other in row-major
+    /// order.
+    pub fn as_flat(&self) -> Option<FlintView<'a, T>> {
+        if !self.layout.is_contiguous() {
+            return None;
+        }
+        let start = self.layout.offset();
+        let end = start + self.layout.shape().size();
+        Some(FlintView {
+            lb: &self.lb[start..end],
+            ub: &self.ub[start..end],
+        })
+    }
+
+    /// Copy the elements into a new array, in row-major order.
+    pub fn to_nd_vec(&self) -> FlintNDVec<T> {
+        let data = match self.as_flat() {
+            Some(flat) => FlintVec {
+                lb: flat.lb.to_vec(),
+                ub: flat.ub.to_vec(),
+            },
+            None => FlintVec {
+                lb: self.layout.positions().map(|p| self.lb[p]).collect(),
+                ub: self.layout.positions().map(|p| self.ub[p]).collect(),
+            },
+        };
+        FlintNDVec {
+            data,
+            shape: self.layout.shape(),
+        }
+    }
+
+    /// Call `f` with the elements as a flat view in row-major order, copying
+    /// them first if they are not contiguous.
+    pub(super) fn with_flat<R>(&self, f: impl FnOnce(FlintView<'_, T>) -> R) -> R {
+        match self.as_flat() {
+            Some(flat) => f(flat),
+            None => {
+                let copy = self.to_nd_vec();
+                f(FlintView {
+                    lb: &copy.data.lb,
+                    ub: &copy.data.ub,
+                })
+            }
+        }
+    }
+}
+
+impl<T: Copy> FlintND<T> for FlintNDView<'_, T> {
+    fn view(&self) -> FlintNDView<'_, T> {
+        *self
+    }
+
+    fn shape(&self) -> Shape {
+        self.layout.shape()
+    }
+}
+
+/// A borrowed n-dimensional view of flints that can be assigned to.
+///
+/// It is laid out like [`FlintNDView`].
+#[derive(Debug)]
+pub struct FlintNDViewMut<'a, T> {
+    lb: &'a mut [T],
+    ub: &'a mut [T],
+    layout: Layout,
+}
+
+impl<'a, T: Copy> FlintNDViewMut<'a, T> {
+    /// A mutable view of the elements that `layout` picks out of the bounds.
+    pub(super) fn new(lb: &'a mut [T], ub: &'a mut [T], layout: Layout) -> Self {
+        FlintNDViewMut { lb, ub, layout }
+    }
+
+    /// A mutable view of a part of this one, without copying. Missing trailing
+    /// axes are taken whole.
+    ///
+    /// Gives `None` if there are more indices than axes, if an index or slice
+    /// goes outside its axis, or if a step is 0.
+    pub fn slice_mut(&mut self, index: &[AxisIndex]) -> Option<FlintNDViewMut<'_, T>> {
+        let layout = self.layout.slice(index)?;
+        Some(FlintNDViewMut::new(self.lb, self.ub, layout))
+    }
+
+    /// A mutable view with the axes in reverse order, without copying.
+    pub fn transpose_mut(&mut self) -> FlintNDViewMut<'_, T> {
+        let layout = self.layout.transpose();
+        FlintNDViewMut::new(self.lb, self.ub, layout)
+    }
+
+    /// Set every element to `value`.
+    pub fn fill(&mut self, value: Flint<T>) {
+        for p in self.layout.positions() {
+            self.lb[p] = value.lb;
+            self.ub[p] = value.ub;
+        }
+    }
+
+    /// Copy the elements of `source`, which must have the same shape.
+    ///
+    /// # Panics
+    /// Panics if the shapes differ.
+    #[track_caller]
+    pub fn assign(&mut self, source: FlintNDView<'_, T>) {
+        assert_same_shape(self.layout.shape(), source.layout.shape());
+        for (to, from) in self.layout.positions().zip(source.layout.positions()) {
+            self.lb[to] = source.lb[from];
+            self.ub[to] = source.ub[from];
+        }
+    }
+}
+
+impl<T: Copy> FlintND<T> for FlintNDViewMut<'_, T> {
+    fn view(&self) -> FlintNDView<'_, T> {
+        FlintNDView::new(self.lb, self.ub, self.layout)
+    }
+
+    fn shape(&self) -> Shape {
+        self.layout.shape()
+    }
+}
+
+/// Panics if the shapes differ.
+#[track_caller]
+pub(super) fn assert_same_shape(a: Shape, b: Shape) {
+    assert!(a == b, "the shapes differ: {a:?} and {b:?}");
+}
+
+#[cfg(test)]
+mod test {
+    use super::super::FlintNDArray;
+    use super::*;
+
+    const ALL: AxisIndex = AxisIndex::All;
+
+    fn part(start: usize, step: isize, len: usize) -> AxisIndex {
+        AxisIndex::Slice { start, step, len }
+    }
+
+    /// The indices that an axis index takes from an axis, by a plain
+    /// calculation.
+    fn taken(index: AxisIndex, dim: usize) -> Vec<usize> {
+        match index {
+            AxisIndex::All => (0..dim).collect(),
+            AxisIndex::At(i) => vec![i],
+            AxisIndex::Slice { start, step, len } => (0..len as isize)
+                .map(|i| (start as isize + i * step) as usize)
+                .collect(),
+        }
+    }
+
+    /// Every valid way to index an axis, with steps up to 3.
+    fn axis_indices(dim: usize) -> Vec<AxisIndex> {
+        let mut all = vec![ALL, part(0, 1, 0), part(dim, -1, 0)];
+        for start in 0..dim {
+            all.push(AxisIndex::At(start));
+            for step in [-3, -2, -1, 1, 2, 3] {
+                for len in 1..=dim {
+                    let last = start as isize + step * (len as isize - 1);
+                    if (0..dim as isize).contains(&last) {
+                        all.push(part(start, step, len));
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    macro_rules! view_tests {
+        ($name:ident, $T:ident) => {
+            mod $name {
+                use super::*;
+
+                /// An array whose element at row-major position `i` is
+                /// `[i, i + 0.5]`.
+                fn counting(shape: &[usize]) -> FlintNDVec<$T> {
+                    let size = shape.iter().product::<usize>();
+                    let lb: Vec<$T> = (0..size).map(|i| i as $T).collect();
+                    let ub = lb.iter().map(|x| x + 0.5).collect();
+                    FlintNDVec::from_bounds(lb, ub, shape).unwrap()
+                }
+
+                fn lower(v: &FlintNDVec<$T>) -> Vec<usize> {
+                    let bounds = v.data.lb.iter().zip(&v.data.ub);
+                    bounds
+                        .map(|(&lb, &ub)| {
+                            assert_eq!(lb + 0.5, ub);
+                            lb as usize
+                        })
+                        .collect()
+                }
+
+                /// Check one slice of a 3-d array against nested loops over
+                /// the indices taken: the shape, every element, and that
+                /// `fill` and `assign` change exactly those elements.
+                fn check_slice(shape: [usize; 3], index: [AxisIndex; 3]) {
+                    let a = counting(&shape);
+                    let axes: Vec<_> = (0..3).map(|k| taken(index[k], shape[k])).collect();
+                    let mut expected = vec![];
+                    for i in &axes[0] {
+                        for j in &axes[1] {
+                            for k in &axes[2] {
+                                expected.push((i * shape[1] + j) * shape[2] + k);
+                            }
+                        }
+                    }
+                    let dims: Vec<_> = (0..3)
+                        .filter(|&k| !matches!(index[k], AxisIndex::At(_)))
+                        .map(|k| axes[k].len())
+                        .collect();
+                    let view = a.view().slice(&index).unwrap();
+                    assert_eq!(dims, view.shape().dims());
+                    assert_eq!(expected, lower(&view.to_nd_vec()), "{shape:?} {index:?}");
+                    if let Some(flat) = view.as_flat() {
+                        let flat: Vec<_> = flat.lb.iter().map(|&x| x as usize).collect();
+                        assert_eq!(expected, flat);
+                    }
+
+                    let mut filled = a.clone();
+                    let value = Flint { lb: -1.0, ub: -0.5 };
+                    filled.view_mut().slice_mut(&index).unwrap().fill(value);
+                    let mut assigned = a.clone();
+                    let source: Vec<$T> = (0..expected.len()).map(|i| 1000.0 + i as $T).collect();
+                    let source = FlintNDVec::from_bounds(source.clone(), source, &dims).unwrap();
+                    let mut target = assigned.view_mut();
+                    target.slice_mut(&index).unwrap().assign(source.view());
+                    for p in 0..a.size() {
+                        let (f, g) = (filled.data.lb[p], assigned.data.lb[p]);
+                        let (fu, gu) = (filled.data.ub[p], assigned.data.ub[p]);
+                        match expected.iter().position(|&e| e == p) {
+                            Some(i) => {
+                                assert_eq!((-1.0, -0.5), (f, fu));
+                                assert_eq!((1000.0 + i as $T, 1000.0 + i as $T), (g, gu));
+                            }
+                            None => {
+                                assert_eq!((p as $T, p as $T + 0.5), (f, fu));
+                                assert_eq!((p as $T, p as $T + 0.5), (g, gu));
+                            }
+                        }
+                    }
+                }
+
+                #[test]
+                fn test_slice_every_index() {
+                    for shape in [[4, 2, 3], [1, 3, 2], [3, 1, 1], [2, 0, 2], [0, 2, 1]] {
+                        for i in axis_indices(shape[0]) {
+                            for j in axis_indices(shape[1]) {
+                                for k in axis_indices(shape[2]) {
+                                    check_slice(shape, [i, j, k]);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                #[test]
+                fn test_slice_takes_missing_axes_whole() {
+                    let a = counting(&[2, 3, 2]);
+                    let row = a.view().slice(&[AxisIndex::At(1)]).unwrap();
+                    assert_eq!(&[3, 2], row.shape().dims());
+                    assert_eq!(vec![6, 7, 8, 9, 10, 11], lower(&row.to_nd_vec()));
+                    assert_eq!(12, a.view().slice(&[]).unwrap().size());
+                }
+
+                #[test]
+                fn test_slice_of_a_slice() {
+                    let a = counting(&[10]);
+                    let odd = a.view().slice(&[part(1, 2, 5)]).unwrap();
+                    let back = odd.slice(&[part(4, -2, 3)]).unwrap();
+                    assert_eq!(vec![9, 5, 1], lower(&back.to_nd_vec()));
+                    assert_eq!((&[-4][..], 9), (back.strides(), back.offset()));
+                    let one = back.slice(&[AxisIndex::At(1)]).unwrap();
+                    assert_eq!(0, one.ndim());
+                    assert_eq!(5.0, one.get(&[]).unwrap().lb);
+                }
+
+                #[test]
+                fn test_slice_outside_the_shape() {
+                    let mut a = counting(&[4, 2]);
+                    for index in [
+                        &[AxisIndex::At(4)][..],
+                        &[ALL, AxisIndex::At(2)],
+                        &[ALL, ALL, ALL],
+                        &[part(0, 1, 5)],
+                        &[part(4, 1, 1)],
+                        &[part(1, -1, 3)],
+                        &[part(1, 2, 3)],
+                        &[part(5, 1, 0)],
+                        &[part(0, 0, 1)],
+                        &[part(0, 0, 0)],
+                        &[part(1, isize::MAX, 2)],
+                        &[part(1, isize::MIN, 3)],
+                        &[part(1, 1, usize::MAX)],
+                    ] {
+                        assert!(a.view().slice(index).is_none(), "{index:?}");
+                        assert!(a.view_mut().slice_mut(index).is_none(), "{index:?}");
+                    }
+                }
+
+                #[test]
+                fn test_slice_of_one_element_ignores_the_step() {
+                    let a = counting(&[4, 2]);
+                    for step in [isize::MIN, isize::MAX] {
+                        let row = a.view().slice(&[part(3, step, 1)]).unwrap();
+                        assert_eq!(vec![6, 7], lower(&row.to_nd_vec()));
+                    }
+                }
+
+                #[test]
+                fn test_transpose() {
+                    let mut a = counting(&[2, 3, 4]);
+                    let t = a.view().transpose();
+                    assert_eq!(&[4, 3, 2], t.shape().dims());
+                    for (i, j, k) in [(0, 0, 0), (1, 2, 3), (1, 0, 2), (0, 2, 1)] {
+                        let expected = a.get(&[i, j, k]).unwrap().lb;
+                        assert_eq!(expected, t.get(&[k, j, i]).unwrap().lb);
+                    }
+                    let copy = t.to_nd_vec();
+                    assert_eq!([0, 12, 4], lower(&copy)[..3]);
+                    assert_eq!(lower(&a), lower(&copy.view().transpose().to_nd_vec()));
+                    let expected = lower(&a);
+                    a.view_mut().fill(0.into());
+                    a.view_mut().transpose_mut().assign(copy.view());
+                    assert_eq!(expected, lower(&a));
+                }
+
+                #[test]
+                fn test_assign_from_a_strided_view() {
+                    let a = counting(&[3, 3]);
+                    let mut b = FlintNDVec::<$T>::full(0.into(), &[3, 3]).unwrap();
+                    b.view_mut().assign(a.view().transpose());
+                    assert_eq!(vec![0, 3, 6, 1, 4, 7, 2, 5, 8], lower(&b));
+                }
+
+                #[test]
+                #[should_panic(expected = "the shapes differ: [2, 3] and [3, 2]")]
+                fn test_assign_different_shape() {
+                    let a = counting(&[2, 3]);
+                    a.clone().view_mut().assign(a.view().transpose());
+                }
+
+                #[test]
+                fn test_mutable_view_of_fixed_size_array() {
+                    let mut a = FlintNDArray::<$T, 4>::full(1.into(), &[2, 2]).unwrap();
+                    let mut m = a.view_mut();
+                    m.slice_mut(&[ALL, AxisIndex::At(1)])
+                        .unwrap()
+                        .fill(2.into());
+                    assert_eq!(2.0, m.get(&[1, 1]).unwrap().lb);
+                    assert_eq!([1.0, 2.0, 1.0, 2.0], a.into_flat().lb);
+                }
+
+                #[test]
+                fn test_zero_dimensional_view() {
+                    let mut a = counting(&[]);
+                    assert_eq!(vec![0], lower(&a.view().transpose().to_nd_vec()));
+                    a.view_mut().fill(3.into());
+                    assert_eq!(3.0, a.get(&[]).unwrap().lb);
+                }
+            }
+        };
+    }
+
+    view_tests!(view_f32, f32);
+    view_tests!(view_f64, f64);
+}

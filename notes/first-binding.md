@@ -21,8 +21,9 @@ numpy-flint column, NaN dropping and `flint` being final are not tested.
 - **`repr` loses the sign of infinity:** any interval with an infinite bound
   prints as `+/-inf`.
 - **NaN is dropped by `min` and `max`** in `Mul` and `Div`, so a result is
-  NaN only if all four boundary products or quotients are. `[-inf, inf] * 0`
-  is such a case, so `(flint(1)/0)*0` is NaN.
+  NaN only if all four boundary products or quotients are. Without a NaN
+  operand that happens for `[-inf, inf] * 0`, which gives `[-inf, inf]`
+  (decision 14), so `(flint(1)/0)*0` is `[-inf, inf]`.
 
 ## Differences from numpy-flint
 

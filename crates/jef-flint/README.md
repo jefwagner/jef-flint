@@ -7,6 +7,7 @@ This crate defines and implement a family of rounded floating point interval typ
 *`FlintArray<N,f32>` and `FlintArray<N,f64>` - A fixed sized owned array
 *`FlintVec<f32>` and `FlintVec<f64>` - A heap allocated owned array
 *`FlintView<'a, f32>` and `FlintView<'a, f64>` - A view into a vec or array
+*`FlintNDArray`, `FlintNDVec` and `FlintNDView` - The same three with a shape
 
 Note: The proliferation of types is due to trying to make using flints more performant 
 by taking advantage of SIMD instructions, while using the struct-of-arrays vs

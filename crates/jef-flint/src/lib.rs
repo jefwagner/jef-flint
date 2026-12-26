@@ -19,6 +19,12 @@ mod linalg;
 pub use linalg::IDENTITY_4X4;
 // Module for standard math functions on all flint types
 mod math;
+// Module for arrays that carry a shape
+mod nd;
+pub use nd::{
+    AxisIndex, FlintND, FlintNDArray, FlintNDVec, FlintNDView, FlintNDViewMut, MAX_DIMS, Operand,
+    Shape,
+};
 
 pub fn add<const N: usize>(a: Simd<f32, N>, b: Simd<f32, N>) -> Simd<f32, N> {
     a + b
