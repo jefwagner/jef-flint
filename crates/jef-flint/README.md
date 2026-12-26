@@ -104,8 +104,12 @@ final term in the name, by ‘rounding’ the interval after each math operation
 continuous functions, an interval in the input will map to an interval in the result,
 with the endpoints of the interval OR the extrema of the function mapping to the
 endpoints of the resulting interval. The IEEE-754 standard for floating point numbers
-requires that the result of all math operations be within 1 ulp of the exact result for
-exact inputs. This means if we round the lower boundary down by 1 ulp and round the
+requires that addition, subtraction, multiplication, division and the square root give
+the floating point number nearest to the exact result, so they are off by at most half
+an ulp. It doesn't require that of other functions, such as `sin` or `exp`, and the math
+libraries of most platforms are sometimes off by more than 1 ulp. For those we use the
+`pxfm` library, and test that it stays within 1 ulp (see `notes/elementary-functions.md`
+in the repository). This means if we round the lower boundary down by 1 ulp and round the
 upper boundary up by 1 ulp we can guarantee that the resulting interval will contain the
 exact result of all possible values in the input interval. This can grow the interval as
 more and more operations are performed, but this can be a be thought of as capturing the

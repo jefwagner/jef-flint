@@ -194,6 +194,11 @@ and array types, with broadcasting as appropriate for two-input functions.
 
 [x] implement unit tests
 [x] implement math functions
+[x] contain the exact result: survey, logic fixes and the `pxfm` library
+    The rules, the survey and how to repeat it: `notes/elementary-functions.md` at the
+    top of the repo.
+    A future `no_std` version has to deal with the `pxfm` dependency at that time: 0.2.4
+    doesn't declare `no_std`.
     Scalar Flint<T>: is_nan/infinite/finite, abs, sqrt, cbrt, powf, hypot,
     exp/exp2/exp_m1, ln/log2/log10/ln_1p/log, sin/cos/tan, asin/acos/atan/atan2,
     sinh/cosh/tanh, asinh/acosh/atanh.

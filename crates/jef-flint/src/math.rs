@@ -1,5 +1,6 @@
-use num_traits::{Float, FloatConst};
+use num_traits::Float;
 
+use crate::math_lib::MathLib;
 use crate::next_up_down::NextUpDown;
 use crate::{Flint, FlintArray, FlintVec, FlintView};
 
@@ -22,8 +23,7 @@ fn fmax4<T: PartialOrd + Copy>(a: T, b: T, c: T, d: T) -> T {
 }
 
 // -----------------------------------------------------------------------
-// Scalar Flint<T> — standard math functions
-// (no FloatConst required)
+// Scalar Flint<T> — functions that need no math library
 // -----------------------------------------------------------------------
 
 impl<T> Flint<T>
@@ -72,351 +72,387 @@ where
         } else if self.lb < T::zero() {
             Flint { lb: T::zero(), ub: self.ub.sqrt().nu() }
         } else {
-            Flint { lb: self.lb.sqrt().nd(), ub: self.ub.sqrt().nu() }
+            // a lower bound of inf stands for anything above the largest number
+            Flint { lb: self.lb.min(T::max_value()).sqrt().nd(), ub: self.ub.sqrt().nu() }
         }
     }
+}
+
+// -----------------------------------------------------------------------
+// Scalar Flint<T> — elementary functions
+//
+// Every function follows the same rules:
+// - NaN only comes from a NaN bound, or from an input entirely outside the
+//   domain. An input partly outside gives the range over the part inside.
+// - An infinite bound stands for numbers that are too large for a float.
+// - The bounds are rounded outward by 1 ULP from the results of `MathLib`,
+//   which are at most 1 ULP off.
+// -----------------------------------------------------------------------
+
+impl<T: MathLib> Flint<T> {
+    // --- Internal helpers ---
+
+    fn nan() -> Self {
+        Flint { lb: T::nan(), ub: T::nan() }
+    }
+
+    fn everything() -> Self {
+        Flint { lb: T::neg_infinity(), ub: T::infinity() }
+    }
+
+    /// The same numbers, with bounds that are safe to calculate with: a lower
+    /// bound of `inf` becomes the largest finite number, because it stands for
+    /// anything above that, and `-0` becomes `0`.
+    fn normalized(&self) -> Self {
+        if self.is_nan() {
+            return Self::nan();
+        }
+        Flint {
+            lb: self.lb.min(T::max_value()) + T::zero(),
+            ub: self.ub.max(T::min_value()) + T::zero(),
+        }
+    }
+
+    /// Rounds both bounds outward by 1 ULP.
+    fn outward(lb: T, ub: T) -> Self {
+        Flint { lb: lb.nd(), ub: ub.nu() }
+    }
+
+    /// The range of a function that never decreases.
+    fn increasing(&self, f: impl Fn(T) -> T) -> Self {
+        let x = self.normalized();
+        Self::outward(f(x.lb), f(x.ub))
+    }
+
+    /// The range of a logarithm, which never decreases and is `-inf` at `edge`,
+    /// the lower end of its domain.
+    fn logarithm(&self, edge: T, f: impl Fn(T) -> T) -> Self {
+        let x = self.normalized();
+        if x.ub < edge {
+            return Self::nan();
+        }
+        Self::outward(f(x.lb.max(edge)), f(x.ub))
+    }
+
+    /// The range of `|x|`, without rounding.
+    fn magnitude(&self) -> Self {
+        if self.lb > T::zero() {
+            *self
+        } else if self.ub < T::zero() {
+            -*self
+        } else {
+            Flint { lb: T::zero(), ub: self.ub.max(-self.lb) }
+        }
+    }
+
+    // --- Power / root functions ---
 
     /// Cube root. Monotonically increasing, defined for all reals.
     pub fn cbrt(&self) -> Flint<T> {
-        Flint { lb: self.lb.cbrt().nd(), ub: self.ub.cbrt().nu() }
+        self.increasing(T::cbrt_near)
     }
 
-    /// General power `self ^ exp`. Returns NaN if any corner product is NaN
-    /// (e.g. negative base with non-integer exponent).
+    /// General power `self ^ exp`.
+    ///
+    /// If `self` has negative values, `exp` must be a single integer; any other
+    /// exponent gives NaN. A negative odd power of an interval that has negative
+    /// values and contains zero is `[-inf, inf]`.
     pub fn powf<R: Into<Flint<T>>>(&self, exp: R) -> Flint<T> {
-        let e = exp.into();
-        let p00 = self.lb.powf(e.lb);
-        let p01 = self.lb.powf(e.ub);
-        let p10 = self.ub.powf(e.lb);
-        let p11 = self.ub.powf(e.ub);
-        if p00.is_nan() || p01.is_nan() || p10.is_nan() || p11.is_nan() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else {
-            Flint {
-                lb: fmin4(p00, p01, p10, p11).nd(),
-                ub: fmax4(p00, p01, p10, p11).nu(),
-            }
+        let (x, e) = (self.normalized(), exp.into().normalized());
+        if x.is_nan() || e.is_nan() {
+            return Self::nan();
         }
+        if x.lb >= T::zero() {
+            return x.power_corners(e);
+        }
+        if e.lb != e.ub || e.lb.fract() != T::zero() {
+            return Self::nan();
+        }
+        let two = T::one() + T::one();
+        if e.lb % two == T::zero() {
+            // an even power
+            let y = x.magnitude().power_corners(e);
+            let has_zero = x.ub >= T::zero() && e.lb > T::zero();
+            Flint { lb: if has_zero { T::zero() } else { y.lb }, ub: y.ub }
+        } else if e.lb > T::zero() {
+            let power = |x: T| x.abs().powf_near(e.lb).copysign(x);
+            Self::outward(power(x.lb), power(x.ub))
+        } else if x.ub >= T::zero() {
+            Self::everything()
+        } else {
+            // a negative odd power decreases on each side of zero
+            -(-x).power_corners(e)
+        }
+    }
+
+    /// `self ^ e`, where `self` is nowhere negative. The power is monotonic in
+    /// each argument, so its extremes are at the corners.
+    fn power_corners(&self, e: Self) -> Self {
+        let p00 = self.lb.powf_near(e.lb);
+        let p01 = self.lb.powf_near(e.ub);
+        let p10 = self.ub.powf_near(e.lb);
+        let p11 = self.ub.powf_near(e.ub);
+        Self::outward(fmin4(p00, p01, p10, p11), fmax4(p00, p01, p10, p11))
     }
 
     /// `sqrt(self² + other²)`. Handles sign correctly for all quadrants.
     pub fn hypot<R: Into<Flint<T>>>(&self, other: R) -> Flint<T> {
-        let other = other.into();
-        // For each argument find the value with minimum and maximum absolute value.
-        let (f1_lo, f1_hi) = if self.lb < T::zero() {
-            if self.ub < T::zero() {
-                (-self.ub, -self.lb) // entirely negative
-            } else {
-                let max = if -self.lb > self.ub { -self.lb } else { self.ub };
-                (T::zero(), max)
-            }
-        } else {
-            (self.lb, self.ub)
-        };
-        let (f2_lo, f2_hi) = if other.lb < T::zero() {
-            if other.ub < T::zero() {
-                (-other.ub, -other.lb)
-            } else {
-                let max = if -other.lb > other.ub { -other.lb } else { other.ub };
-                (T::zero(), max)
-            }
-        } else {
-            (other.lb, other.ub)
-        };
-        let lo = f1_lo.hypot(f2_lo);
+        let (x, y) = (self.normalized(), other.into().normalized());
+        if x.is_nan() || y.is_nan() {
+            return Self::nan();
+        }
+        let (x, y) = (x.magnitude(), y.magnitude());
+        let lo = x.lb.hypot_near(y.lb);
         // hypot(0,0) = 0 exactly; otherwise round outward
         let lo = if lo == T::zero() { T::zero() } else { lo.nd() };
-        Flint { lb: lo, ub: f1_hi.hypot(f2_hi).nu() }
+        Flint { lb: lo, ub: x.ub.hypot_near(y.ub).nu() }
     }
 
     // --- Exponential functions (all monotonically increasing) ---
 
     pub fn exp(&self) -> Flint<T> {
-        Flint { lb: self.lb.exp().nd(), ub: self.ub.exp().nu() }
+        self.increasing(T::exp_near)
     }
 
     pub fn exp2(&self) -> Flint<T> {
-        Flint { lb: self.lb.exp2().nd(), ub: self.ub.exp2().nu() }
+        self.increasing(T::exp2_near)
     }
 
     /// `e^x - 1`, accurate near zero.
     pub fn exp_m1(&self) -> Flint<T> {
-        Flint { lb: self.lb.exp_m1().nd(), ub: self.ub.exp_m1().nu() }
+        self.increasing(T::exp_m1_near)
     }
 
     // --- Log functions ---
 
-    /// Natural log. Returns NaN for inputs entirely ≤ 0; -∞ lb for inputs straddling 0.
+    /// Natural log. Returns NaN for inputs entirely < 0; -∞ lb for inputs straddling 0.
     pub fn ln(&self) -> Flint<T> {
-        if self.ub < T::zero() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else if self.lb < T::zero() {
-            Flint { lb: T::neg_infinity(), ub: self.ub.ln().nu() }
-        } else {
-            Flint { lb: self.lb.ln().nd(), ub: self.ub.ln().nu() }
-        }
+        self.logarithm(T::zero(), T::ln_near)
     }
 
     /// log base 2.
     pub fn log2(&self) -> Flint<T> {
-        if self.ub < T::zero() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else if self.lb < T::zero() {
-            Flint { lb: T::neg_infinity(), ub: self.ub.log2().nu() }
-        } else {
-            Flint { lb: self.lb.log2().nd(), ub: self.ub.log2().nu() }
-        }
+        self.logarithm(T::zero(), T::log2_near)
     }
 
     /// log base 10.
     pub fn log10(&self) -> Flint<T> {
-        if self.ub < T::zero() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else if self.lb < T::zero() {
-            Flint { lb: T::neg_infinity(), ub: self.ub.log10().nu() }
-        } else {
-            Flint { lb: self.lb.log10().nd(), ub: self.ub.log10().nu() }
-        }
+        self.logarithm(T::zero(), T::log10_near)
     }
 
     /// `ln(1 + x)`, accurate near zero. Domain: (-1, ∞).
     pub fn ln_1p(&self) -> Flint<T> {
-        if self.ub < -T::one() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else if self.lb < -T::one() {
-            Flint { lb: T::neg_infinity(), ub: self.ub.ln_1p().nu() }
-        } else {
-            Flint { lb: self.lb.ln_1p().nd(), ub: self.ub.ln_1p().nu() }
-        }
+        self.logarithm(-T::one(), T::ln_1p_near)
     }
 
-    /// Log with arbitrary interval base. Returns NaN if self is entirely negative
-    /// or if the base produces NaN results.
+    /// Log with arbitrary interval base, as the quotient of two natural logs.
+    ///
+    /// Returns NaN if self is entirely negative or if the base has a bound at or
+    /// below 0, and `[-inf, inf]` if the base contains 1.
     pub fn log<R: Into<Flint<T>>>(&self, base: R) -> Flint<T> {
-        let b = base.into();
-        let fnan = Flint { lb: T::nan(), ub: T::nan() };
-        if self.ub < T::zero() {
-            return fnan;
+        let b = base.into().normalized();
+        let y = self.ln();
+        if y.is_nan() || b.is_nan() || b.lb <= T::zero() {
+            return Self::nan();
         }
-        if self.lb < T::zero() {
-            // interval straddles 0: lower bound is -∞
-            let v1 = self.ub.log(b.lb);
-            let v2 = self.ub.log(b.ub);
-            if v1.is_nan() || v2.is_nan() {
-                return fnan;
-            }
-            let hi = if v1 > v2 { v1 } else { v2 };
-            Flint { lb: T::neg_infinity(), ub: hi.nu() }
-        } else {
-            let p00 = self.lb.log(b.lb);
-            let p01 = self.lb.log(b.ub);
-            let p10 = self.ub.log(b.lb);
-            let p11 = self.ub.log(b.ub);
-            if p00.is_nan() || p01.is_nan() || p10.is_nan() || p11.is_nan() {
-                fnan
-            } else {
-                Flint {
-                    lb: fmin4(p00, p01, p10, p11).nd(),
-                    ub: fmax4(p00, p01, p10, p11).nu(),
-                }
-            }
+        let has_pole = b.lb <= T::one() && b.ub >= T::one();
+        // inf/inf can be anything
+        if has_pole || (b.ub.is_infinite() && y.is_infinite()) {
+            return Self::everything();
         }
+        y / b.ln()
     }
 
     // --- Hyperbolic functions ---
 
     /// sinh: monotonically increasing.
     pub fn sinh(&self) -> Flint<T> {
-        Flint { lb: self.lb.sinh().nd(), ub: self.ub.sinh().nu() }
+        self.increasing(T::sinh_near)
     }
 
     /// cosh: minimum at x=0. If interval straddles 0, lb = 1.
     pub fn cosh(&self) -> Flint<T> {
-        let c1 = self.lb.cosh();
-        let c2 = self.ub.cosh();
-        let (lo, hi) = if c1 < c2 { (c1, c2) } else { (c2, c1) };
-        let lb = if self.lb <= T::zero() && self.ub >= T::zero() {
-            T::one()
-        } else {
-            lo.nd()
-        };
-        Flint { lb, ub: hi.nu() }
+        let x = self.normalized();
+        if x.is_nan() {
+            return x;
+        }
+        let x = x.magnitude();
+        let lb = if x.lb == T::zero() { T::one() } else { x.lb.cosh_near().nd() };
+        Flint { lb, ub: x.ub.cosh_near().nu() }
     }
 
     /// tanh: monotonically increasing.
     pub fn tanh(&self) -> Flint<T> {
-        Flint { lb: self.lb.tanh().nd(), ub: self.ub.tanh().nu() }
+        self.increasing(T::tanh_near)
     }
 
     // --- Inverse hyperbolic ---
 
     /// asinh: monotonically increasing, domain all reals.
     pub fn asinh(&self) -> Flint<T> {
-        Flint { lb: self.lb.asinh().nd(), ub: self.ub.asinh().nu() }
+        self.increasing(T::asinh_near)
     }
 
     /// acosh: monotonically increasing on [1, ∞). Returns NaN for inputs entirely < 1.
     pub fn acosh(&self) -> Flint<T> {
-        if self.ub < T::one() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else if self.lb < T::one() {
-            Flint { lb: T::zero(), ub: self.ub.acosh().nu() }
-        } else {
-            Flint { lb: self.lb.acosh().nd(), ub: self.ub.acosh().nu() }
+        let x = self.normalized();
+        if x.is_nan() || x.ub < T::one() {
+            return Self::nan();
         }
+        let lb = if x.lb < T::one() { T::zero() } else { x.lb.acosh_near().nd() };
+        Flint { lb, ub: x.ub.acosh_near().nu() }
     }
 
     /// atanh: monotonically increasing on (-1, 1). Returns ±∞ at boundaries.
     pub fn atanh(&self) -> Flint<T> {
-        if self.ub < -T::one() || self.lb > T::one() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else {
-            let lb = if self.lb < -T::one() { T::neg_infinity() } else { self.lb.atanh().nd() };
-            let ub = if self.ub > T::one() { T::infinity() } else { self.ub.atanh().nu() };
-            Flint { lb, ub }
+        self.within_one(T::atanh_near)
+    }
+
+    /// The range of an increasing function whose domain is [-1, 1].
+    fn within_one(&self, f: impl Fn(T) -> T) -> Self {
+        let x = self.normalized();
+        if x.is_nan() || x.ub < -T::one() || x.lb > T::one() {
+            return Self::nan();
         }
+        Self::outward(f(x.lb.max(-T::one())), f(x.ub.min(T::one())))
     }
 
-    /// atan: monotonically increasing, defined for all reals.
-    pub fn atan(&self) -> Flint<T> {
-        Flint { lb: self.lb.atan().nd(), ub: self.ub.atan().nu() }
-    }
-}
+    // --- Trigonometric functions ---
 
-// -----------------------------------------------------------------------
-// Scalar Flint<T> — trig functions (require FloatConst for π constants)
-// -----------------------------------------------------------------------
-
-impl<T> Flint<T>
-where
-    T: Float + NextUpDown + Copy + FloatConst,
-{
-    /// sin: detects maxima (π/2 + 2kπ) and minima (3π/2 + 2kπ) within the interval.
+    /// sin: 1 or -1 is a bound if the interval contains a maximum or a minimum.
     pub fn sin(&self) -> Flint<T> {
-        let tau = T::TAU();
-        let pi_2 = T::FRAC_PI_2();
-        let three = T::one() + T::one() + T::one();
-        let n = (self.lb / tau).floor();
-        let da = self.lb - n * tau;
-        let db = self.ub - n * tau;
-        let s1 = self.lb.sin();
-        let s2 = self.ub.sin();
-        let (mut lo, mut hi) = if s1 < s2 { (s1.nd(), s2.nu()) } else { (s2.nd(), s1.nu()) };
-        if da <= pi_2 && db > pi_2 {
-            hi = T::one();
-        } else if da <= three * pi_2 {
-            if db > three * pi_2 { lo = -T::one(); }
-            if db > T::from(5u8).unwrap() * pi_2 { hi = T::one(); }
-        } else {
-            if db > T::from(5u8).unwrap() * pi_2 { hi = T::one(); }
-            if db > T::from(7u8).unwrap() * pi_2 { lo = -T::one(); }
-        }
-        Flint { lb: lo, ub: hi }
+        let x = self.normalized();
+        let ((a, slope_a), (b, slope_b)) = (x.lb.sin_cos_near(), x.ub.sin_cos_near());
+        x.wave(a, b, slope_a > T::zero(), slope_b > T::zero())
     }
 
-    /// cos: detects maximum (0, 2kπ) and minimum (π + 2kπ) within the interval.
+    /// cos: 1 or -1 is a bound if the interval contains a maximum or a minimum.
     pub fn cos(&self) -> Flint<T> {
-        let tau = T::TAU();
-        let pi = T::PI();
-        let three = T::one() + T::one() + T::one();
-        let n = (self.lb / tau).floor();
-        let da = self.lb - n * tau;
-        let db = self.ub - n * tau;
-        let c1 = self.lb.cos();
-        let c2 = self.ub.cos();
-        let (mut lo, mut hi) = if c1 < c2 { (c1.nd(), c2.nu()) } else { (c2.nd(), c1.nu()) };
-        if da <= pi && db >= pi {
-            lo = -T::one();
-            if db > tau { hi = T::one(); }
-        } else {
-            if db > tau { hi = T::one(); }
-            if db > three * pi { lo = -T::one(); }
+        let x = self.normalized();
+        let ((sin_a, a), (sin_b, b)) = (x.lb.sin_cos_near(), x.ub.sin_cos_near());
+        if x.lb == x.ub {
+            return Self::outward(a, b);
         }
-        Flint { lb: lo, ub: hi }
+        // The slope of cos is -sin. At 0, where it is flat, what counts is the
+        // slope inside the interval.
+        x.wave(a, b, sin_a < T::zero(), sin_b <= T::zero())
     }
 
-    /// tan: returns `[+∞, -∞]` (a conventional "all-spanning" sentinel) if the interval
-    /// crosses a discontinuity at π/2 + kπ or is wider than π.
-    pub fn tan(&self) -> Flint<T> {
-        let pi = T::PI();
-        let ta = self.lb.tan();
-        let tb = self.ub.tan();
-        if ta > tb || (self.ub - self.lb) > pi {
-            Flint { lb: T::infinity(), ub: T::neg_infinity() }
-        } else {
-            Flint { lb: ta.nd(), ub: tb.nu() }
+    /// The range of sin or cos, given its values `a` and `b` at the two ends, and
+    /// whether it rises there.
+    ///
+    /// The turning points inside are found from the slopes and the width, and
+    /// not by counting periods, which is inexact for large arguments.
+    fn wave(&self, a: T, b: T, rises_at_lb: bool, rises_at_ub: bool) -> Self {
+        if self.is_nan() {
+            return Self::nan();
         }
+        // The width is rounded, but if it is really at least π or 2π, then it is
+        // also at least `PI()` or `TAU()`, which are rounded in the same way.
+        let width = self.ub - self.lb;
+        let is_same = rises_at_lb == rises_at_ub;
+        if self.is_infinite() || width >= T::TAU() || (is_same && width >= T::PI()) {
+            // a maximum and a minimum, or both ends next to one
+            return Flint { lb: -T::one(), ub: T::one() };
+        }
+        let y = Self::outward(a.min(b), a.max(b));
+        if is_same {
+            y
+        } else if rises_at_lb {
+            Flint { lb: y.lb, ub: T::one() }
+        } else {
+            Flint { lb: -T::one(), ub: y.ub }
+        }
+    }
+
+    /// tan: returns `[-inf, inf]` if the interval crosses a pole at π/2 + kπ.
+    pub fn tan(&self) -> Flint<T> {
+        let x = self.normalized();
+        if x.is_nan() {
+            return x;
+        }
+        // see `wave` for the width
+        if x.is_infinite() || x.ub - x.lb >= T::PI() {
+            return Self::everything();
+        }
+        let (a, b) = (x.lb.tan_near(), x.ub.tan_near());
+        // Over less than π, tan is lower at the end only if there is a pole in
+        // between. The same value at both ends means a tiny width or almost π.
+        if a > b || (a == b && x.ub - x.lb > T::one()) {
+            return Self::everything();
+        }
+        Self::outward(a, b)
     }
 
     /// asin: monotonically increasing on [-1, 1], range [-π/2, π/2].
     /// Clamps out-of-domain endpoints rather than returning NaN for partial overlaps.
     pub fn asin(&self) -> Flint<T> {
-        let pi_2 = T::FRAC_PI_2();
-        if self.ub < -T::one() || self.lb > T::one() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else {
-            let lb = if self.lb < -T::one() { -pi_2 } else { self.lb.asin().nd() };
-            let ub = if self.ub > T::one() { pi_2 } else { self.ub.asin().nu() };
-            Flint { lb, ub }
-        }
+        self.within_one(T::asin_near)
     }
 
     /// acos: monotonically **decreasing** on [-1, 1], range [0, π].
     /// Note: lb of result = acos(ub of input), ub of result = acos(lb of input).
     pub fn acos(&self) -> Flint<T> {
-        let pi = T::PI();
-        if self.ub < -T::one() || self.lb > T::one() {
-            Flint { lb: T::nan(), ub: T::nan() }
-        } else {
-            // acos decreases, so the output bounds are reversed relative to input.
-            let ub = if self.lb < -T::one() { pi } else { self.lb.acos().nu() };
-            let lb = if self.ub > T::one() { T::zero() } else { self.ub.acos().nd() };
-            Flint { lb, ub }
-        }
+        // increasing in -x
+        let y = (-*self).within_one(|x| (-x).acos_near());
+        // acos(1) = 0 exactly
+        Flint { lb: if self.ub >= T::one() { y.lb.max(T::zero()) } else { y.lb }, ub: y.ub }
     }
 
-    /// atan2(self, x): returns the angle in [-π, π]. Handles all quadrant combinations
-    /// and the discontinuity at the negative real axis.
+    /// atan: monotonically increasing, defined for all reals.
+    pub fn atan(&self) -> Flint<T> {
+        self.increasing(T::atan_near)
+    }
+
+    /// atan2(self, x): the angles of all points in the box, except the origin.
+    ///
+    /// The result lies in [-π, π], with one exception: if y has negative values
+    /// and reaches 0 where x is negative, the box crosses the cut between π and
+    /// -π. To keep the angles in one interval, those below the axis are then given
+    /// 2π higher, so the upper bound is above π.
     pub fn atan2<R: Into<Flint<T>>>(&self, other: R) -> Flint<T> {
-        let tau = T::TAU();
-        let pi = T::PI();
-        let y = self;
-        let x: Flint<T> = other.into();
-        let (a, b) = if y.lb > T::zero() {
-            // y > 0
-            if x.lb > T::zero() {
-                (y.lb.atan2(x.ub), y.ub.atan2(x.lb))
-            } else if x.ub > T::zero() {
-                // x crosses 0, y > 0
-                (y.lb.atan2(x.ub), y.lb.atan2(x.lb))
-            } else {
-                // x < 0, y > 0
-                (y.ub.atan2(x.ub), y.lb.atan2(x.lb))
-            }
-        } else if y.ub > T::zero() {
-            // y crosses 0
-            if x.lb > T::zero() {
-                (y.lb.atan2(x.lb), y.ub.atan2(x.lb))
-            } else if x.ub > T::zero() {
-                // x and y both cross 0: full circle
-                return Flint { lb: -pi, ub: pi };
-            } else {
-                // x < 0, y crosses 0: interval crosses ±π branch cut
-                (y.ub.atan2(x.ub), y.lb.atan2(x.ub) + tau)
-            }
+        let (y, x) = (self.normalized(), other.into().normalized());
+        if y.is_nan() || x.is_nan() {
+            return Self::nan();
+        }
+        let zero = T::zero();
+        if y.lb >= zero {
+            return y.angles_above(x);
+        }
+        if y.ub < zero || (y.ub == zero && x.lb >= zero) {
+            return -(-y).angles_above(x);
+        }
+        // y has negative values and reaches 0
+        if x.lb >= zero {
+            return Self::outward(y.lb.atan2_near(x.lb), y.ub.atan2_near(x.lb));
+        }
+        if x.ub > zero {
+            // the box goes round the origin, or ends at the cut on both sides
+            return Self::outward(-T::PI(), T::PI());
+        }
+        let lo = y.ub.atan2_near(if y.ub > zero { x.ub } else { x.lb });
+        // The upper bound is π + φ. Adding the parts of π that a float can't hold
+        // keeps the total error below 1 ULP.
+        let phi = (-y.lb).atan2_near(-x.ub);
+        let sum = T::PI() + phi;
+        let rest = (T::PI() - sum) + phi;
+        Self::outward(lo, sum + (rest + T::PI_REST))
+    }
+
+    /// The angles of the points `(x, self)`, where `self` is nowhere negative.
+    fn angles_above(&self, x: Self) -> Self {
+        let (y, zero) = (self, T::zero());
+        // which corners are the extremes, avoiding the origin
+        let lowest = if x.ub > zero { y.lb } else { y.ub };
+        let highest = if x.lb >= zero { y.ub } else { y.lb };
+        let lo = if lowest == zero && x.ub <= zero {
+            // only y = 0 is left; (0, 0) gives 0
+            if x.lb < zero { T::PI() } else { zero }
         } else {
-            // y <= 0
-            if x.lb > T::zero() {
-                (y.lb.atan2(x.lb), y.ub.atan2(x.ub))
-            } else if x.ub > T::zero() {
-                // x crosses 0, y <= 0
-                (y.ub.atan2(x.lb), y.ub.atan2(x.ub))
-            } else {
-                // x < 0, y <= 0
-                (y.ub.atan2(x.lb), y.lb.atan2(x.ub))
-            }
+            lowest.atan2_near(x.ub)
         };
-        Flint { lb: a.nd(), ub: b.nu() }
+        let hi = if highest == zero && x.lb >= zero { zero } else { highest.atan2_near(x.lb) };
+        Self::outward(lo, hi)
     }
 }
 
@@ -425,7 +461,7 @@ where
 // -----------------------------------------------------------------------
 
 macro_rules! impl_unary_for_arrays {
-    // Without FloatConst
+    // Without a math library
     ($func:ident) => {
         impl<T: Float + NextUpDown + Copy, const N: usize> FlintArray<T, N> {
             pub fn $func(&self) -> FlintArray<T, N> {
@@ -464,9 +500,9 @@ macro_rules! impl_unary_for_arrays {
             }
         }
     };
-    // With FloatConst
-    ($func:ident, floatconst) => {
-        impl<T: Float + NextUpDown + Copy + FloatConst, const N: usize> FlintArray<T, N> {
+    // With a math library
+    ($func:ident, library) => {
+        impl<T: MathLib, const N: usize> FlintArray<T, N> {
             pub fn $func(&self) -> FlintArray<T, N> {
                 let mut lb = [T::zero(); N];
                 let mut ub = [T::zero(); N];
@@ -478,7 +514,7 @@ macro_rules! impl_unary_for_arrays {
                 FlintArray { lb, ub }
             }
         }
-        impl<T: Float + NextUpDown + Copy + FloatConst> FlintVec<T> {
+        impl<T: MathLib> FlintVec<T> {
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -490,7 +526,7 @@ macro_rules! impl_unary_for_arrays {
                 FlintVec { lb, ub }
             }
         }
-        impl<'a, T: Float + NextUpDown + Copy + FloatConst> FlintView<'a, T> {
+        impl<'a, T: MathLib> FlintView<'a, T> {
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -507,32 +543,32 @@ macro_rules! impl_unary_for_arrays {
 
 impl_unary_for_arrays!(abs);
 impl_unary_for_arrays!(sqrt);
-impl_unary_for_arrays!(cbrt);
-impl_unary_for_arrays!(exp);
-impl_unary_for_arrays!(exp2);
-impl_unary_for_arrays!(exp_m1);
-impl_unary_for_arrays!(ln);
-impl_unary_for_arrays!(log2);
-impl_unary_for_arrays!(log10);
-impl_unary_for_arrays!(ln_1p);
-impl_unary_for_arrays!(sinh);
-impl_unary_for_arrays!(cosh);
-impl_unary_for_arrays!(tanh);
-impl_unary_for_arrays!(asinh);
-impl_unary_for_arrays!(acosh);
-impl_unary_for_arrays!(atanh);
-impl_unary_for_arrays!(atan);
-impl_unary_for_arrays!(sin, floatconst);
-impl_unary_for_arrays!(cos, floatconst);
-impl_unary_for_arrays!(tan, floatconst);
-impl_unary_for_arrays!(asin, floatconst);
-impl_unary_for_arrays!(acos, floatconst);
+impl_unary_for_arrays!(cbrt, library);
+impl_unary_for_arrays!(exp, library);
+impl_unary_for_arrays!(exp2, library);
+impl_unary_for_arrays!(exp_m1, library);
+impl_unary_for_arrays!(ln, library);
+impl_unary_for_arrays!(log2, library);
+impl_unary_for_arrays!(log10, library);
+impl_unary_for_arrays!(ln_1p, library);
+impl_unary_for_arrays!(sinh, library);
+impl_unary_for_arrays!(cosh, library);
+impl_unary_for_arrays!(tanh, library);
+impl_unary_for_arrays!(asinh, library);
+impl_unary_for_arrays!(acosh, library);
+impl_unary_for_arrays!(atanh, library);
+impl_unary_for_arrays!(atan, library);
+impl_unary_for_arrays!(sin, library);
+impl_unary_for_arrays!(cos, library);
+impl_unary_for_arrays!(tan, library);
+impl_unary_for_arrays!(asin, library);
+impl_unary_for_arrays!(acos, library);
 
 // -----------------------------------------------------------------------
 // Binary functions on array types (scalar-broadcast second argument)
 // -----------------------------------------------------------------------
 
-impl<T: Float + NextUpDown + Copy, const N: usize> FlintArray<T, N> {
+impl<T: MathLib, const N: usize> FlintArray<T, N> {
     pub fn powf<R: Into<Flint<T>> + Copy>(&self, exp: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -567,7 +603,7 @@ impl<T: Float + NextUpDown + Copy, const N: usize> FlintArray<T, N> {
     }
 }
 
-impl<T: Float + NextUpDown + Copy + FloatConst, const N: usize> FlintArray<T, N> {
+impl<T: MathLib, const N: usize> FlintArray<T, N> {
     pub fn atan2<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -580,7 +616,7 @@ impl<T: Float + NextUpDown + Copy + FloatConst, const N: usize> FlintArray<T, N>
     }
 }
 
-impl<T: Float + NextUpDown + Copy> FlintVec<T> {
+impl<T: MathLib> FlintVec<T> {
     pub fn powf<R: Into<Flint<T>> + Copy>(&self, exp: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());
@@ -615,7 +651,7 @@ impl<T: Float + NextUpDown + Copy> FlintVec<T> {
     }
 }
 
-impl<T: Float + NextUpDown + Copy + FloatConst> FlintVec<T> {
+impl<T: MathLib> FlintVec<T> {
     pub fn atan2<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());
@@ -899,10 +935,10 @@ mod test {
         assert!(contains(flint64!(0.5_f64).asin(), consts::FRAC_PI_2 / 3.0));
         // lb out of domain: clamp to -π/2
         let x = Flint { lb: -1.1_f64, ub: -0.9_f64 };
-        assert_eq!(-consts::FRAC_PI_2, x.asin().lb);
+        assert_eq!(-consts::FRAC_PI_2.nu(), x.asin().lb); // FRAC_PI_2 < π/2
         // ub out of domain: clamp to π/2
         let x = Flint { lb: 0.9_f64, ub: 1.1_f64 };
-        assert_eq!(consts::FRAC_PI_2, x.asin().ub);
+        assert_eq!(consts::FRAC_PI_2.nu(), x.asin().ub);
         // entirely out of domain: NaN
         assert!(flint64!(-1.1_f64).asin().is_nan());
         assert!(flint64!(1.1_f64).asin().is_nan());
@@ -914,7 +950,7 @@ mod test {
         assert!(contains(flint64!(0.5_f64).acos(), consts::FRAC_PI_3));
         // lb out of domain: ub clamps to π
         let x = Flint { lb: -1.1_f64, ub: -0.9_f64 };
-        assert_eq!(consts::PI, x.acos().ub);
+        assert_eq!(consts::PI.nu(), x.acos().ub); // PI < π
         // ub out of domain: lb clamps to 0
         let x = Flint { lb: 0.9_f64, ub: 1.1_f64 };
         assert_eq!(0.0, x.acos().lb);
@@ -959,6 +995,157 @@ mod test {
         // origin: full circle
         let z = zero.atan2(zero);
         assert!(z.ub - z.lb >= consts::TAU);
+    }
+
+    // --- logic errors found by the survey ---
+
+    fn flint(lb: f64, ub: f64) -> Flint<f64> {
+        Flint { lb, ub }
+    }
+
+    fn is_everything(f: Flint<f64>) -> bool {
+        f.lb == f64::NEG_INFINITY && f.ub == f64::INFINITY
+    }
+
+    /// Whether the bounds are within 2 ULP of `lb` and `ub`, or so.
+    fn is_about(f: Flint<f64>, lb: f64, ub: f64) -> bool {
+        let near = |x: f64, y: f64| x == y || (x - y).abs() <= 4.5e-16 * y.abs().max(1e-300);
+        near(f.lb, lb) && near(f.ub, ub)
+    }
+
+    #[test]
+    fn test_sin_minimum_after_maximum() {
+        assert_eq!(flint(0.0, 5.0).sin().lb, -1.0);
+        assert_eq!(flint(0.0, 5.0).sin().ub, 1.0);
+        assert_eq!(flint(0.0, 6.28).sin().lb, -1.0);
+    }
+
+    #[test]
+    fn test_sin_and_cos_of_large_arguments() {
+        // reference values from mpmath
+        let x = flint(59656995828.7588, 59656995833.47119);
+        assert_eq!((x.sin().lb, x.sin().ub), (-1.0, 1.0));
+        let x = flint(76835669614.98117, 76835669619.69354);
+        assert_eq!((x.cos().lb, x.cos().ub), (-1.0, 1.0));
+        let x = flint(1.0e15, 1.0e15 + 3.0);
+        assert!(is_about(x.sin(), -1.0, 0.8582727931702359), "{:?}", x.sin());
+        assert!(is_about(x.cos(), -1.0, 0.38693848622168864), "{:?}", x.cos());
+        // neighbouring floats that are more than 2π apart
+        let x = flint(1.0e22, 1.0e22.nu());
+        assert_eq!((x.sin().lb, x.sin().ub), (-1.0, 1.0));
+        assert_eq!((x.cos().lb, x.cos().ub), (-1.0, 1.0));
+    }
+
+    #[test]
+    fn test_cos_at_zero() {
+        // cos turns at 0, which is inside, at an end or the whole interval
+        assert!(is_about(flint(0.0, 0.0).cos(), 1.0, 1.0));
+        assert!(is_about(flint(0.0, 1.0).cos(), 0.5403023058681398, 1.0));
+        assert!(is_about(flint(-1.0, 0.0).cos(), 0.5403023058681398, 1.0));
+        assert!(is_about(flint(-1.0, 0.5).cos(), 0.5403023058681398, 1.0));
+        assert_eq!(flint(0.0, 4.0).cos().lb, -1.0);
+        assert_eq!(flint(-4.0, 0.0).cos().lb, -1.0);
+    }
+
+    #[test]
+    fn test_trig_with_infinite_bounds() {
+        for x in [flint(f64::MAX, f64::INFINITY), flint(f64::NEG_INFINITY, 0.0)] {
+            assert_eq!((x.sin().lb, x.sin().ub), (-1.0, 1.0));
+            assert_eq!((x.cos().lb, x.cos().ub), (-1.0, 1.0));
+            assert!(is_everything(x.tan()));
+        }
+    }
+
+    #[test]
+    fn test_tan_across_a_pole() {
+        assert!(is_everything(flint(1.0, 2.0).tan()));
+        assert!(is_everything(flint(-2.0, -1.0).tan()));
+        assert!(is_everything(flint(0.0, 10.0).tan()));
+        // the exact width is over π, but it rounds to the float below π
+        assert!(is_everything(flint(-4.7125188515668235, -1.5709261979770301).tan()));
+        assert!(is_about(flint(-1.0, 1.0).tan(), -1.557407724654902, 1.557407724654902));
+    }
+
+    #[test]
+    fn test_powers_of_negative_numbers() {
+        assert!(is_about(flint(-1.0, 1.0).powf(2), 0.0, 1.0));
+        assert!(is_about(flint(-3.0, 2.0).powf(3), -27.0, 8.0));
+        assert!(is_about(flint(-3.0, -2.0).powf(2), 4.0, 9.0));
+        assert!(is_about(flint(-2.0, -1.0).powf(-1), -1.0, -0.5));
+        assert!(is_about(flint(-2.0, -1.0).powf(0), 1.0, 1.0));
+        assert!(is_everything(flint(-1.0, 1.0).powf(-1)));
+        assert!(is_everything(flint(-1.0, 0.0).powf(-3)));
+        assert!(is_about(flint(-2.0, 1.0).powf(-2), 0.25, f64::INFINITY));
+        // the bounds of the exponent are integers, but not all values in it
+        assert!(flint(-2.0, -1.0).powf(flint(1.0, 3.0)).is_nan());
+        assert!(is_about(flint(0.0, 1.0).powf(-1), 1.0, f64::INFINITY));
+    }
+
+    #[test]
+    fn test_log_with_a_base_around_one() {
+        let two = flint(2.0, 2.0);
+        assert!(is_everything(two.log(flint(0.5, 2.0))));
+        assert!(is_everything(two.log(flint(1.0, 2.0))));
+        assert!(is_everything(two.log(flint(0.5, 1.0))));
+        assert!(contains(two.log(flint(2.0, 4.0)), 0.5));
+        let large = flint(f64::MAX, f64::INFINITY);
+        assert!(is_everything(large.log(large)));
+        assert!(two.log(flint(0.0, 4.0)).is_nan());
+    }
+
+    #[test]
+    fn test_atan2_at_the_cut() {
+        use consts::{FRAC_PI_2, FRAC_PI_4, PI};
+        let (below, above) = (flint(-1.0, 0.0), flint(0.0, 1.0));
+        let (left, right) = (flint(-2.0, -1.0), flint(1.0, 2.0));
+        assert!(is_about(below.atan2(left), PI, 5.0 * FRAC_PI_4));
+        assert!(is_about(above.atan2(left), 3.0 * FRAC_PI_4, PI));
+        assert!(is_about(below.atan2(right), -FRAC_PI_4, 0.0));
+        assert!(is_about(flint(-1.0, 1.0).atan2(left), 3.0 * FRAC_PI_4, 5.0 * FRAC_PI_4));
+        // boxes with the origin on their edge
+        assert!(is_about(below.atan2(flint(-1.0, 1.0)), -PI, PI));
+        assert!(is_about(above.atan2(flint(-1.0, 1.0)), 0.0, PI));
+        assert!(is_about(flint(-1.0, 1.0).atan2(above), -FRAC_PI_2, FRAC_PI_2));
+        assert!(is_about(below.atan2(below), PI, 3.0 * FRAC_PI_2));
+        assert!(is_about(above.atan2(flint(0.0, 0.0)), FRAC_PI_2, FRAC_PI_2));
+        assert!(contains(flint(0.0, 0.0).atan2(flint(0.0, 0.0)), 0.0));
+        // the sign of a zero doesn't matter
+        assert!(is_about(flint(-0.0, 1.0).atan2(left), 3.0 * FRAC_PI_4, PI));
+    }
+
+    #[test]
+    fn test_results_of_pi_are_rounded_outward() {
+        // π lies between PI and the next float
+        let one = flint(1.0, 1.0);
+        assert!(flint(-1.0, 1.0).atan2(flint(-1.0, 1.0)).ub > consts::PI);
+        assert!(flint(-1.0, 1.0).atan2(flint(-1.0, 1.0)).lb < -consts::PI);
+        assert!(flint(0.0, 0.0).atan2(-one).ub > consts::PI);
+    }
+
+    #[test]
+    fn test_infinite_bounds_stand_for_large_numbers() {
+        // e.g. the square root of a number just too large for a float
+        let x = flint(f64::INFINITY, f64::INFINITY);
+        assert!(x.sqrt().lb < 1.4e154);
+        assert!(x.cbrt().lb < 5.7e102);
+        assert!(x.ln().lb < 710.0);
+        assert!(x.acosh().lb < 711.0);
+        assert!(x.atan2(x).lb <= 0.0 && x.atan2(x).ub > consts::FRAC_PI_2);
+    }
+
+    #[test]
+    fn test_nan_bounds_give_nan() {
+        let nan = [flint(f64::NAN, 1.0), flint(0.5, f64::NAN), flint(f64::NAN, f64::NAN)];
+        for x in nan {
+            let one = flint(1.5, 1.5);
+            for y in [x.sin(), x.cos(), x.tan(), x.exp(), x.ln(), x.cosh(), x.asin(), x.acos()] {
+                assert!(y.is_nan());
+            }
+            for y in [x.powf(one), one.powf(x), x.hypot(one), one.hypot(x), x.atan2(one)] {
+                assert!(y.is_nan());
+            }
+            assert!(one.atan2(x).is_nan() && x.log(one).is_nan() && one.log(x).is_nan());
+        }
     }
 
     // --- hyperbolic ---

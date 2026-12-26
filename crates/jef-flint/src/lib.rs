@@ -19,6 +19,11 @@ mod linalg;
 pub use linalg::IDENTITY_4X4;
 // Module for standard math functions on all flint types
 mod math;
+// Module for the floating point math library under them
+mod math_lib;
+// Survey of the math functions against a correctly rounded library
+#[cfg(test)]
+mod math_survey;
 // Module for arrays that carry a shape
 mod nd;
 pub use nd::{

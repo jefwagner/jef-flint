@@ -57,9 +57,9 @@ is less than another only when the intervals don't overlap. With flints,
 [`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
 idea at length.
 
-**Known gap:** in the Rust crate's elementary functions (`tan`, `powf`, `log`
-and others), the exact answer can fall outside the bounds. The Python package
-doesn't have these functions yet. See the [backlog](backlog.md).
+The Rust crate also has elementary functions such as `sin`, `exp` and `powf`,
+[tested](notes/elementary-functions.md) to contain the exact answer. The Python
+package doesn't have them yet.
 
 ## How it differs from numpy-flint
 

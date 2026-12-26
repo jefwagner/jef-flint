@@ -2,6 +2,24 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: elementary functions that contain the exact answer
+
+Every elementary function in the core now returns an interval that holds the
+exact answer, as far as a large survey can show. Before, many did not.
+
+- **A new library:** `pxfm`, in pure Rust, replaces the platform's functions,
+  which were off by more than 1 ULP for `log10`, `sinh`, `tanh` and others.
+  Rust's own `atanh` was wrong in the eighth digit close to -1.
+- **Logic errors fixed** in `sin`, `cos`, `tan`, `powf`, `log`, `atan2`, `asin`
+  and `acos`, and for infinite bounds.
+- **A survey** compares every function with CORE-MATH and mpmath. A small part of
+  it runs with the normal tests.
+- **Speed** is about the same on average. `sin` and `cos` take up to 1.9 times as long, `powf` up to 2.0 and f32 `hypot` 2.1.
+
+The rules and the measurements are in `notes/elementary-functions.md`.
+
+Tests: 367 in Rust and 455 in Python.
+
 ## 2026-12-26: flint arrays in Python, with numpy import and export
 
 `jef_flint.flint_array` is an n-dimensional array of flints that is made from
