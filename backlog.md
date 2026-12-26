@@ -4,19 +4,8 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **More containment bugs, in `math.rs`.** Found on 2026-12-25 by reading, not
-  yet tested. Python can't reach these functions yet.
-  - `tan` across a pole returns `[inf, -inf]`, which contains nothing.
-  - `powf` checks only the corners, so `[-1, 1]` squared misses 0.
-  - `log` has the same problem when the base's interval contains 1.
-  - One ULP of widening may not be enough for any function there except
-    `sqrt`. jef found that gcc's C math library documents errors of 2 to 4 ULP
-    for some functions, not 1. The core rounds them all by one ULP, and
-    `crates/jef-flint/README.md` says that IEEE 754 requires 1 ULP of every
-    math operation. It does for `+ - * /` and `sqrt`, but not for these.
-    To do: find what is guaranteed for the library Rust calls on each
-    platform, measure it, then widen per function or use a correctly rounded
-    library.
+- **The elementary functions in Python,** for `flint` and `flint_array`. The core
+  has them for scalars and flat arrays, so the `ND` types need them first.
 
 - **Tighter division when zero is a bound of the divisor.** The rule now
   gives `[-inf, inf]` for any divisor containing zero. When zero is
@@ -34,7 +23,17 @@ Ideas and known problems, most important first. Triaged in planning.
 - **More for `flint_array`:** `sum` and other reductions, building one from a
   list of flints, mask and integer-array indexing, pickling and `copy`.
 
+## Before a release
+
+- **The licence of `pxfm`** (BSD-3-Clause or Apache-2.0) has to go into every
+  wheel, because the compiled module contains it.
+- **Run the elementary functions' survey** on Windows, macOS and ARM, at least the
+  sample in the normal tests. Only x86-64 Linux has been tested.
+
 ## Small
+
+- `pxfm` 0.2.4 is not correctly rounded in some of CORE-MATH's hardest cases, for
+  `cbrt`, `sin`, `cos`, `pow` and `hypotf`. Harmless here; report it upstream.
 
 - PyO3's `is_matching_endian` (0.30.1, `buffer.rs`) seems to have `<` and `>`
   the wrong way round on little-endian machines. Report it upstream.

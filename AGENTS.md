@@ -23,13 +23,13 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (351 tests). Its `+ - * /` contain the exact result, also
-under overflow and division by zero; its elementary functions have known
-containment gaps, at the top of `backlog.md`. From Python (3.11 and later),
+core crate works (367 tests). Its `+ - * /` contain the exact result, also
+under overflow and division by zero, and so do its elementary functions in
+every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with `+ - * /`, negation, comparison and conversion from and to numpy
-(455 tests). Nothing is released. Next: fix the elementary functions, or add
-numpy's broadcasting; both are in `backlog.md`.
+(455 tests). Nothing is released. Next: the elementary functions in Python,
+or numpy's broadcasting; both are in `backlog.md`.
 
 ## System layout
 
@@ -61,7 +61,9 @@ numpy's broadcasting; both are in `backlog.md`.
 - `notes/` — lasting knowledge; `notes/decisions.md` holds the decisions this
   repo started from, `notes/first-binding.md` what the scalar binding showed
   about the core and how it differs from numpy-flint, `notes/nd-arrays.md` the
-  design of the n-dimensional arrays and their binding. `notes/from-control/`
+  design of the n-dimensional arrays and their binding,
+  `notes/elementary-functions.md` the rules and the survey of the elementary
+  functions. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -82,7 +84,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 351 passed, all in the core
+cargo test --workspace     # 367 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -156,9 +158,16 @@ Rationale and TODO list: `notes.md` and `notes/nd-arrays.md`.
 (Display/Debug: shortest number inside the interval), `conv.rs` (From/Into,
 creation macros), `cmp.rs` (PartialEq/PartialOrd), `arith.rs` (operators,
 scalar/array broadcasting), `linalg.rs` (4×4 linear algebra, `IDENTITY_4X4`),
-`math.rs` (elementary functions), `nd/` (the `ND` types: `mod.rs` owned types
+`math.rs` (elementary functions), `math_lib.rs` (the floating point library
+under them, `pxfm`), `math_survey.rs` (tests them against CORE-MATH), `nd/` (the `ND` types: `mod.rs` owned types
 and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`).
-Deps: `num-traits`, `ryu`; edition 2024.
+`survey/check.py` checks them against mpmath.
+Deps: `num-traits`, `ryu`, `pxfm`, and `core-math` (C) for the tests only;
+edition 2024.
+
+**`pxfm` is pinned.** Before changing its version, or `math.rs`, repeat the full
+survey as `notes/elementary-functions.md` says. Never call the elementary
+functions of `Float` or `std` in the library: they use the platform's.
 
 **Style.**
 - `rustfmt` defaults (no `rustfmt.toml`), 4-space indentation, trailing commas
