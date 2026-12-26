@@ -10,3 +10,8 @@ publish = false
 [dependencies]
 num-traits = "0.2.19"
 ryu = "1.0.23"
+
+[dev-dependencies]
+# Correctly rounded reference for the survey in src/math_survey.rs. It is C
+# code, so running the tests needs a C compiler; building the library doesn't.
+core-math = "1.4.0"

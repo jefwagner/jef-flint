@@ -1,0 +1,673 @@
+//! Survey of the elementary functions: does the result contain the exact
+//! answer, and is it no wider than it has to be?
+//!
+//! The reference is CORE-MATH, whose results are correctly rounded. The normal
+//! tests run a small, seeded part. The full survey is in the ignored tests;
+//! `notes/elementary-functions.md` says how to run it.
+
+/// xorshift64, so that every run uses the same numbers.
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    fn bits(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// Uniform in [0, 1).
+    fn unit(&mut self) -> f64 {
+        (self.bits() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// Uniform in [-size, size).
+    fn within(&mut self, size: f64) -> f64 {
+        (2.0 * self.unit() - 1.0) * size
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.bits() % n as u64) as usize
+    }
+}
+
+/// How one result compares with the reference.
+#[derive(Default, Clone, Debug)]
+struct Tally {
+    checked: u64,
+    /// Results that may not contain the exact answer.
+    misses: u64,
+    /// Results more than 2 ULP wider than needed, on either side.
+    wide: u64,
+    /// The first few of both, as text.
+    examples: Vec<String>,
+}
+
+impl Tally {
+    fn add(&mut self, missed: bool, wide: bool, example: impl Fn() -> String) {
+        self.checked += 1;
+        self.misses += missed as u64;
+        self.wide += wide as u64;
+        if (missed || wide) && self.examples.len() < 3 {
+            let kind = if missed { "MISS" } else { "WIDE" };
+            self.examples.push(format!("{kind} {}", example()));
+        }
+    }
+
+    fn join(&mut self, other: Tally) {
+        self.checked += other.checked;
+        self.misses += other.misses;
+        self.wide += other.wide;
+        self.examples.extend(other.examples);
+        self.examples.truncate(3);
+    }
+}
+
+/// Prints all tallies, and fails if any has a miss or a wide result.
+fn report(tallies: Vec<(String, Tally)>) {
+    let mut failed = Vec::new();
+    for (name, t) in &tallies {
+        println!(
+            "{name:12} checked {:>11}  misses {:>9}  wide {:>9}",
+            t.checked, t.misses, t.wide
+        );
+        for example in &t.examples {
+            println!("             {example}");
+        }
+        assert!(t.checked > 0, "nothing was checked for {name}");
+        if t.misses + t.wide > 0 {
+            failed.push(name.clone());
+        }
+    }
+    assert!(failed.is_empty(), "failed: {failed:?}");
+}
+
+/// Runs `check` on every processor, each with its own part, and joins the
+/// results.
+fn in_parallel(check: impl Fn(u64, u64) -> Tally + Sync) -> Tally {
+    let parts = std::thread::available_parallelism().map_or(4, |n| n.get()) as u64;
+    let mut all = Tally::default();
+    std::thread::scope(|scope| {
+        let check = &check;
+        let threads: Vec<_> = (0..parts)
+            .map(|part| scope.spawn(move || check(part, parts)))
+            .collect();
+        for thread in threads {
+            all.join(thread.join().expect("a survey thread panicked"));
+        }
+    });
+    all
+}
+
+macro_rules! survey {
+    (
+        $module:ident, $T:ident, $I:ident,
+        // the largest argument for which `near(k * π/2)` is close enough to an
+        // extremum to have the value ±1
+        $trig_limit:expr,
+        unary { $($name:ident = $reference:path;)* }
+        binary { $($name2:ident = $reference2:path;)* }
+    ) => {
+        mod $module {
+            use super::*;
+            use crate::{Flint, FlintArray, FlintVec, FlintView};
+            use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+            pub type Unary = (&'static str, fn(Flint<$T>) -> Flint<$T>, fn($T) -> $T);
+            type Binary = (
+                &'static str,
+                fn(Flint<$T>, Flint<$T>) -> Flint<$T>,
+                fn($T, $T) -> $T,
+            );
+
+            pub const UNARY: &[Unary] = &[$((stringify!($name), |x| x.$name(), |x| $reference(x)),)*];
+            const BINARY: &[Binary] =
+                &[$((stringify!($name2), |x, y| x.$name2(y), |x, y| $reference2(x, y)),)*];
+
+            /// Position of `x` in the ordered list of all floats.
+            fn position(x: $T) -> i64 {
+                let bits = x.to_bits() as $I as i64;
+                if bits < 0 { ($I::MIN as i64).wrapping_sub(bits) } else { bits }
+            }
+
+            /// Whether `[lb, ..]` certainly holds a number that rounds to `r`.
+            fn above(lb: $T, r: $T) -> bool {
+                // equality only counts where the bound is exact
+                lb < r || (lb == r && (r == 0.0 || r.abs() == 1.0 || r == $T::NEG_INFINITY))
+            }
+
+            /// Whether `f` may miss a number that rounds to `lo` or `hi`.
+            fn missed(f: Flint<$T>, lo: $T, hi: $T) -> bool {
+                !(above(f.lb, lo) && above(-f.ub, -hi))
+            }
+
+            fn wide(f: Flint<$T>, lo: $T, hi: $T) -> bool {
+                position(lo).saturating_sub(position(f.lb)) > 2
+                    || position(f.ub).saturating_sub(position(hi)) > 2
+            }
+
+            fn any_bits(rng: &mut Rng) -> $T {
+                loop {
+                    let x = $T::from_bits(rng.bits() as _);
+                    if x.is_finite() {
+                        return x;
+                    }
+                }
+            }
+
+            /// A finite number, from ranges where the functions do something.
+            fn number(rng: &mut Rng) -> $T {
+                match rng.below(7) {
+                    0 => rng.within(10.0) as $T,
+                    1 => rng.within(1.0) as $T,
+                    2 => rng.within(1100.0) as $T,
+                    3 => any_bits(rng),
+                    4 => (rng.within(20.0).exp2() * rng.within(1.0).signum()) as $T,
+                    5 => (1.0 + rng.within(1.0) * (-30.0 * rng.unit()).exp2()) as $T
+                        * rng.within(1.0).signum() as $T,
+                    _ => (rng.unit() * 100.0) as $T,
+                }
+            }
+
+            const SPECIAL: [$T; 14] = [
+                0.0,
+                -0.0,
+                1.0,
+                -1.0,
+                2.0,
+                -2.0,
+                0.5,
+                $T::MAX,
+                $T::MIN,
+                $T::MIN_POSITIVE,
+                -$T::MIN_POSITIVE,
+                $T::from_bits(1),
+                $T::INFINITY,
+                $T::NEG_INFINITY,
+            ];
+
+            fn bound(rng: &mut Rng) -> $T {
+                if rng.below(5) == 0 { SPECIAL[rng.below(SPECIAL.len())] } else { number(rng) }
+            }
+
+            fn interval(rng: &mut Rng) -> Flint<$T> {
+                let a = bound(rng);
+                let b = match rng.below(8) {
+                    0 => a,
+                    1 => $T::from_bits(a.to_bits().wrapping_add(rng.below(4) as _)),
+                    2 => (a as f64 + PI + rng.within(1e-3)) as $T,
+                    3 => (a as f64 + TAU + rng.within(1e-3)) as $T,
+                    4 => (a as f64 + rng.unit() * 8.0) as $T,
+                    5 => bound(rng),
+                    6 => (a as f64 * (1.0 + rng.within(1e-3))) as $T,
+                    _ => number(rng),
+                };
+                let b = if b.is_nan() { a } else { b };
+                if a <= b { Flint { lb: a, ub: b } } else { Flint { lb: b, ub: a } }
+            }
+
+            /// Finite numbers inside `x`, with its ends and the places where a
+            /// function can turn or stop.
+            fn inside(x: Flint<$T>, rng: &mut Rng) -> Vec<$T> {
+                let (a, b) = (x.lb.clamp($T::MIN, $T::MAX), x.ub.clamp($T::MIN, $T::MAX));
+                let mut points = vec![a, b];
+                for _ in 0..4 {
+                    points.push((a as f64 + (b as f64 - a as f64) * rng.unit()) as $T);
+                }
+                points.extend([0.0, 1.0, -1.0]);
+                let k = (a as f64 / FRAC_PI_2).floor();
+                if k.abs() < 1e9 {
+                    points.extend((0..6).map(|i| ((k + i as f64) * FRAC_PI_2) as $T));
+                }
+                points.retain(|p| a <= *p && *p <= b);
+                points
+            }
+
+            fn hull(values: impl Iterator<Item = $T>) -> Option<($T, $T)> {
+                values.filter(|v| !v.is_nan()).fold(None, |hull, v| match hull {
+                    None => Some((v, v)),
+                    Some((lo, hi)) => Some((lo.min(v), hi.max(v))),
+                })
+            }
+
+            fn is_everything(f: Flint<$T>) -> bool {
+                f.lb == $T::NEG_INFINITY && f.ub == $T::INFINITY
+            }
+
+            // ---- The checks ----
+
+            pub fn check_point(f: &Unary, x: $T, tally: &mut Tally) {
+                let (r, y) = (f.2(x), f.1(Flint { lb: x, ub: x }));
+                if r.is_nan() {
+                    tally.add(!y.is_nan(), false, || format!("{x:e} is outside, gave {y:?}"));
+                } else {
+                    let is_exact = f.0 == "abs" && y.lb == r && y.ub == r;
+                    tally.add(missed(y, r, r) && !is_exact, wide(y, r, r), || {
+                        format!("{x:e} is about {r:e}, gave [{:e}, {:e}]", y.lb, y.ub)
+                    });
+                }
+            }
+
+            fn check_interval(f: &Unary, x: Flint<$T>, rng: &mut Rng, tally: &mut Tally) {
+                let y = f.1(x);
+                let points = inside(x, rng);
+                let is_trig = ["sin", "cos", "tan"].contains(&f.0);
+                let is_large = x.lb.abs().max(x.ub.abs()) as f64 > $trig_limit;
+                // the ends at infinity count, where the function has a limit
+                let ends = [x.lb, x.ub].into_iter().filter(|_| !is_trig);
+                let values = points.iter().copied().chain(ends).map(f.2);
+                let Some((lo, hi)) = hull(values) else {
+                    return tally.add(!y.is_nan(), false, || format!("{x:?} is outside, gave {y:?}"));
+                };
+                let has_pole = f.0 == "tan" && !is_large && {
+                    let half_turns = |x: $T| (x as f64 / PI - 0.5).floor();
+                    half_turns(x.lb) != half_turns(x.ub)
+                };
+                let missed = missed(y, lo, hi) || (has_pole && !is_everything(y));
+                let is_exempt = has_pole
+                    || (is_trig && is_large)
+                    // the answer is allowed to be wider close to a width of π
+                    || (f.0 == "tan" && (x.ub as f64 - x.lb as f64 - PI).abs() < 1e-5);
+                // `abs` is exact, and keeps an infinite bound as it is
+                let is_exact = f.0 == "abs" && y.ub == hi && (y.lb == lo || x.lb.abs() == y.lb || x.ub.abs() == y.lb);
+                let missed = missed && !is_exact;
+                tally.add(missed, !is_exempt && !is_exact && wide(y, lo, hi), || {
+                    format!("{x:?} is about [{lo:e}, {hi:e}], gave [{:e}, {:e}]", y.lb, y.ub)
+                });
+            }
+
+            fn check_points2(f: &Binary, x: $T, y: $T, tally: &mut Tally) {
+                let (r, z) = (f.2(x, y), f.1(Flint { lb: x, ub: x }, Flint { lb: y, ub: y }));
+                // powers of negative numbers have rules of their own, and the
+                // reference for `log` is itself rounded more than once
+                if r.is_nan() || f.0 == "log" {
+                    let missed = if r.is_nan() { !z.is_nan() } else { !(z.lb <= r && r <= z.ub) };
+                    let missed = missed && !is_everything(z);
+                    return tally.add(missed, false, || format!("{x:e}, {y:e}: {r:e}, gave {z:?}"));
+                }
+                tally.add(missed(z, r, r), wide(z, r, r), || {
+                    format!("{x:e}, {y:e} is about {r:e}, gave [{:e}, {:e}]", z.lb, z.ub)
+                });
+            }
+
+            /// Only containment: how tight a box is, `check.py` checks.
+            fn check_box(f: &Binary, x: Flint<$T>, y: Flint<$T>, rng: &mut Rng, tally: &mut Tally) {
+                let z = f.1(x, y);
+                let (xs, ys) = (inside(x, rng), inside(y, rng));
+                if z.is_nan() && (f.0 == "powf" && x.lb < 0.0 || f.0 == "log" && y.lb <= 0.0) {
+                    return tally.add(false, false, String::new);
+                }
+                for &p in &xs {
+                    for &q in &ys {
+                        let r = f.2(p, q);
+                        let is_origin = f.0 == "atan2" && p == 0.0 && q == 0.0;
+                        if r.is_nan() || is_origin {
+                            continue;
+                        }
+                        let holds = |r: $T| {
+                            if f.0 == "log" {
+                                z.lb <= r && r <= z.ub
+                            } else {
+                                !missed(z, r, r)
+                            }
+                        };
+                        // angles are right modulo 2π
+                        let turned = (r as f64 + TAU) as $T;
+                        let missed = !holds(r) && !(f.0 == "atan2" && holds(turned));
+                        tally.add(missed, false, || {
+                            format!("{x:?}, {y:?}: {r:e} at {p:e}, {q:e}, gave {z:?}")
+                        });
+                    }
+                }
+            }
+
+            fn pair(f: &Binary, rng: &mut Rng) -> ($T, $T) {
+                match (f.0, rng.below(3)) {
+                    ("powf", 0) => (number(rng), rng.within(20.0).round() as $T),
+                    ("powf", 1) => (number(rng).abs(), rng.within(20.0) as $T),
+                    ("log", 0 | 1) => (number(rng).abs(), number(rng).abs()),
+                    _ => (number(rng), number(rng)),
+                }
+            }
+
+            fn points(f: &Unary, seed: u64, count: u64) -> Tally {
+                let (mut rng, mut tally) = (Rng::new(seed), Tally::default());
+                for _ in 0..count {
+                    check_point(f, number(&mut rng), &mut tally);
+                }
+                tally
+            }
+
+            fn intervals(f: &Unary, seed: u64, count: u64) -> Tally {
+                let (mut rng, mut tally) = (Rng::new(seed), Tally::default());
+                for _ in 0..count {
+                    let x = interval(&mut rng);
+                    check_interval(f, x, &mut rng, &mut tally);
+                }
+                tally
+            }
+
+            fn points2(f: &Binary, seed: u64, count: u64) -> Tally {
+                let (mut rng, mut tally) = (Rng::new(seed), Tally::default());
+                for _ in 0..count {
+                    let (x, y) = pair(f, &mut rng);
+                    check_points2(f, x, y, &mut tally);
+                }
+                tally
+            }
+
+            fn boxes(f: &Binary, seed: u64, count: u64) -> Tally {
+                let (mut rng, mut tally) = (Rng::new(seed), Tally::default());
+                for _ in 0..count {
+                    let (x, y) = random_box(f, &mut rng);
+                    check_box(f, x, y, &mut rng, &mut tally);
+                }
+                tally
+            }
+
+            fn random_box(f: &Binary, rng: &mut Rng) -> (Flint<$T>, Flint<$T>) {
+                let (x, y) = (interval(rng), interval(rng));
+                if f.0 == "powf" && rng.below(2) == 0 {
+                    let n = rng.within(6.0).round() as $T;
+                    return (x, Flint { lb: n, ub: n });
+                }
+                (x, y)
+            }
+
+            /// Every function, `scale` times the size of the normal tests.
+            fn all(scale: u64, run: impl Fn(&(dyn Fn(u64, u64) -> Tally + Sync), u64) -> Tally) {
+                let mut tallies = Vec::new();
+                for f in UNARY {
+                    let t = run(&|seed, n| points(f, seed, n), 20_000 * scale);
+                    tallies.push((format!("{} points", f.0), t));
+                    let t = run(&|seed, n| intervals(f, seed, n), 5_000 * scale);
+                    tallies.push((format!("{} ranges", f.0), t));
+                }
+                for f in BINARY {
+                    let t = run(&|seed, n| points2(f, seed, n), 20_000 * scale);
+                    tallies.push((format!("{} points", f.0), t));
+                    let t = run(&|seed, n| boxes(f, seed, n), 1_000 * scale);
+                    tallies.push((format!("{} ranges", f.0), t));
+                }
+                report(tallies);
+            }
+
+            #[test]
+            fn test_sample() {
+                all(1, |check, count| check(1, count));
+            }
+
+            #[test]
+            fn test_arrays_give_the_scalar_results() {
+                let mut rng = Rng::new(7);
+                let xs: [Flint<$T>; 64] = std::array::from_fn(|_| interval(&mut rng));
+                let a = FlintArray { lb: xs.map(|x| x.lb), ub: xs.map(|x| x.ub) };
+                let v = FlintVec { lb: a.lb.to_vec(), ub: a.ub.to_vec() };
+                let bits = |lb: $T, ub: $T| (lb.to_bits(), ub.to_bits());
+                let same = |name: &str, r: &dyn Fn(usize) -> Flint<$T>, lb: &[$T], ub: &[$T]| {
+                    assert_eq!(lb.len(), 64);
+                    for i in 0..64 {
+                        let r = r(i);
+                        assert_eq!(bits(lb[i], ub[i]), bits(r.lb, r.ub), "{name} of {:?}", xs[i]);
+                    }
+                };
+                $(
+                    let (name, r) = (stringify!($name), |i: usize| xs[i].$name());
+                    let (y, z, w) = (a.$name(), v.$name(), FlintView { lb: &v.lb, ub: &v.ub }.$name());
+                    same(name, &r, &y.lb, &y.ub);
+                    same(name, &r, &z.lb, &z.ub);
+                    same(name, &r, &w.lb, &w.ub);
+                )*
+                for other in [2.0, -3.0, 0.5] {
+                    let other = Flint { lb: other, ub: other };
+                    $(
+                        let (name, r) = (stringify!($name2), |i: usize| xs[i].$name2(other));
+                        let (y, z) = (a.$name2(other), v.$name2(other));
+                        same(name, &r, &y.lb, &y.ub);
+                        same(name, &r, &z.lb, &z.ub);
+                    )*
+                }
+            }
+
+            // ---- The full survey ----
+
+            #[test]
+            #[ignore = "full survey, about a minute in a release build"]
+            fn full_random() {
+                all(500, |check, count| {
+                    in_parallel(|part, parts| check(100 + part, count / parts))
+                });
+            }
+
+            /// CORE-MATH's lists of the arguments that are hardest to round,
+            /// from the directory in `WORST_CASES`.
+            #[test]
+            #[ignore = "needs CORE-MATH's .wc files"]
+            fn full_worst_cases() {
+                let directory = std::env::var("WORST_CASES").expect("WORST_CASES is not set");
+                let arguments = |name: &str| -> Vec<Vec<$T>> {
+                    let suffix = if size_of::<$T>() == 4 { "f" } else { "" };
+                    let name = match name {
+                        "ln" => "log",
+                        "exp_m1" => "expm1",
+                        "ln_1p" => "log1p",
+                        "powf" => "pow",
+                        name => name,
+                    };
+                    let text = std::fs::read_to_string(format!("{directory}/{name}{suffix}.wc"));
+                    text.unwrap_or_default()
+                        .lines()
+                        .filter_map(|line| {
+                            let line = line.split('#').next().unwrap_or("").trim();
+                            line.split(',').map(|x| parse_hex(x).map(|x| x as $T)).collect()
+                        })
+                        .collect()
+                };
+                let mut tallies = Vec::new();
+                for f in UNARY {
+                    let mut tally = Tally::default();
+                    for x in arguments(f.0).iter().filter(|x| x.len() == 1 && x.iter().all(|x| x.is_finite())) {
+                        check_point(f, x[0], &mut tally);
+                        check_point(f, -x[0], &mut tally);
+                    }
+                    tallies.push((f.0.to_string(), tally));
+                }
+                for f in BINARY {
+                    let mut tally = Tally::default();
+                    for x in arguments(f.0).iter().filter(|x| x.len() == 2 && x.iter().all(|x| x.is_finite())) {
+                        check_points2(f, x[0], x[1], &mut tally);
+                    }
+                    tallies.push((f.0.to_string(), tally));
+                }
+                // there are no lists for some functions
+                tallies.retain(|(_, tally)| tally.checked > 0);
+                assert!(!tallies.is_empty(), "no worst cases in {directory}");
+                report(tallies);
+            }
+
+            /// Writes points, intervals and results for `survey/check.py`.
+            #[test]
+            #[ignore = "writes the file for survey/check.py"]
+            fn full_dump() {
+                use std::io::Write;
+                let path = std::env::var("DUMP").expect("DUMP is not set");
+                let path = format!("{path}/{}.txt", stringify!($T));
+                let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+                let mut line = |name: &str, kind: &str, flints: &[Flint<$T>]| {
+                    write!(out, "{name} {kind}").unwrap();
+                    for f in flints {
+                        let bits = [f.lb, f.ub].map(|x| (x as f64).to_bits());
+                        write!(out, " {:x} {:x}", bits[0], bits[1]).unwrap();
+                    }
+                    writeln!(out).unwrap();
+                };
+                let point = |x: $T| Flint { lb: x, ub: x };
+                let mut rng = Rng::new(3);
+                for f in UNARY {
+                    for _ in 0..10_000 {
+                        let x = point(number(&mut rng));
+                        line(f.0, "point", &[x, f.1(x)]);
+                    }
+                    for i in 0..4_000 {
+                        let x = if i % 4 == 0 { half_turn(&mut rng) } else { interval(&mut rng) };
+                        line(f.0, "range", &[x, f.1(x)]);
+                    }
+                }
+                for f in BINARY {
+                    for _ in 0..10_000 {
+                        let (x, y) = pair(f, &mut rng);
+                        let (x, y) = (point(x), point(y));
+                        line(f.0, "point", &[x, y, f.1(x, y)]);
+                    }
+                    for _ in 0..4_000 {
+                        let (x, y) = random_box(f, &mut rng);
+                        line(f.0, "range", &[x, y, f.1(x, y)]);
+                    }
+                }
+            }
+
+            /// An interval, at any size of argument, whose ends are close to a
+            /// multiple of π/2 or whose width is close to a multiple of π.
+            fn half_turn(rng: &mut Rng) -> Flint<$T> {
+                let step = |x: $T, rng: &mut Rng| {
+                    $T::from_bits(x.to_bits().wrapping_add(rng.below(7) as _).wrapping_sub(3))
+                };
+                let size = (rng.unit() * 40.0).exp2();
+                let a = match rng.below(2) {
+                    0 => ((rng.within(size) / FRAC_PI_2).round() * FRAC_PI_2) as $T,
+                    _ => rng.within(size) as $T,
+                };
+                let a = step(a, rng);
+                let b = step((a as f64 + rng.below(6) as f64 * FRAC_PI_2) as $T, rng);
+                if a <= b { Flint { lb: a, ub: b } } else { Flint { lb: b, ub: a } }
+            }
+        }
+    };
+}
+
+/// Reads a C hexadecimal float, such as `-0x1.8p+3`.
+fn parse_hex(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let Some(text) = text.strip_prefix("0x").or(text.strip_prefix("0X")) else {
+        return text.parse::<f64>().ok().map(|x| sign * x);
+    };
+    let (digits, exponent) = text.split_once(['p', 'P']).unwrap_or((text, "0"));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let mantissa = u64::from_str_radix(&format!("{whole}{fraction}"), 16).ok()?;
+    let exponent = exponent.parse::<i32>().ok()? - 4 * fraction.len() as i32;
+    // in two steps, because 2^exponent alone can be too small for a float
+    let half = exponent / 2;
+    Some(sign * mantissa as f64 * 2f64.powi(half) * 2f64.powi(exponent - half))
+}
+
+fn log_f64(x: f64, base: f64) -> f64 {
+    core_math::log(x) / core_math::log(base)
+}
+
+fn log_f32(x: f32, base: f32) -> f32 {
+    log_f64(x as f64, base as f64) as f32
+}
+
+survey! {
+    double, f64, i64, 1e6,
+    unary {
+        abs = f64::abs;
+        sqrt = f64::sqrt;
+        cbrt = core_math::cbrt;
+        exp = core_math::exp;
+        exp2 = core_math::exp2;
+        exp_m1 = core_math::expm1;
+        ln = core_math::log;
+        log2 = core_math::log2;
+        log10 = core_math::log10;
+        ln_1p = core_math::log1p;
+        sinh = core_math::sinh;
+        cosh = core_math::cosh;
+        tanh = core_math::tanh;
+        asinh = core_math::asinh;
+        acosh = core_math::acosh;
+        atanh = core_math::atanh;
+        sin = core_math::sin;
+        cos = core_math::cos;
+        tan = core_math::tan;
+        asin = core_math::asin;
+        acos = core_math::acos;
+        atan = core_math::atan;
+    }
+    binary {
+        powf = core_math::pow;
+        hypot = core_math::hypot;
+        atan2 = core_math::atan2;
+        log = super::log_f64;
+    }
+}
+
+survey! {
+    single, f32, i32, 1e3,
+    unary {
+        abs = f32::abs;
+        sqrt = f32::sqrt;
+        cbrt = core_math::cbrtf;
+        exp = core_math::expf;
+        exp2 = core_math::exp2f;
+        exp_m1 = core_math::expm1f;
+        ln = core_math::logf;
+        log2 = core_math::log2f;
+        log10 = core_math::log10f;
+        ln_1p = core_math::log1pf;
+        sinh = core_math::sinhf;
+        cosh = core_math::coshf;
+        tanh = core_math::tanhf;
+        asinh = core_math::asinhf;
+        acosh = core_math::acoshf;
+        atanh = core_math::atanhf;
+        sin = core_math::sinf;
+        cos = core_math::cosf;
+        tan = core_math::tanf;
+        asin = core_math::asinf;
+        acos = core_math::acosf;
+        atan = core_math::atanf;
+    }
+    binary {
+        powf = core_math::powf;
+        hypot = core_math::hypotf;
+        atan2 = core_math::atan2f;
+        log = super::log_f32;
+    }
+}
+
+/// Every f32, for every function of one argument.
+#[test]
+#[ignore = "full survey, a few minutes in a release build"]
+fn full_every_f32() {
+    let mut tallies = Vec::new();
+    for f in single::UNARY {
+        let tally = in_parallel(|part, parts| {
+            let mut tally = Tally::default();
+            for bits in (part..1 << 32).step_by(parts as usize) {
+                let x = f32::from_bits(bits as u32);
+                if x.is_finite() {
+                    single::check_point(f, x, &mut tally);
+                }
+            }
+            tally
+        });
+        tallies.push((f.0.to_string(), tally));
+    }
+    report(tallies);
+}
+
+#[test]
+fn test_parse_hex() {
+    assert_eq!(parse_hex("0x1.8p+1"), Some(3.0));
+    assert_eq!(parse_hex("-0x1p-1074"), Some(-f64::from_bits(1)));
+    assert_eq!(parse_hex("0x1.fffffffffffffp+1023"), Some(f64::MAX));
+}
