@@ -422,9 +422,14 @@ macro_rules! impl_simd_mul {
                 let p4 = sub * rub;
                 let lo = p1.simd_min(p2).simd_min(p3).simd_min(p4).nd();
                 let hi = p1.simd_max(p2).simd_max(p3).simd_max(p4).nu();
-                // all four products are infinity times zero
+                // rare, so the branch is cheaper than always doing the rest
+                let lo_nan = lo.is_nan();
+                if !lo_nan.any() {
+                    return (lo, hi);
+                }
+                // without a NaN operand, all four products are infinity times zero
                 let nan = slb.is_nan() | sub.is_nan() | rlb.is_nan() | rub.is_nan();
-                let everything = lo.is_nan() & !nan;
+                let everything = lo_nan & !nan;
                 (
                     everything.select(Simd::splat($T::NEG_INFINITY), lo),
                     everything.select(Simd::splat($T::INFINITY), hi),
