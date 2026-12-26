@@ -160,8 +160,7 @@ impl<T: MathLib> Flint<T> {
     /// inside `exp` count: -2 to the power `[1.9, 2.1]` is 4, and to the power
     /// `[2, 3]` it is `[-8, 4]`. If there are none, the result is NaN.
     ///
-    /// Exactly 0 to a negative power is `[-inf, inf]` if `exp` contains a negative
-    /// odd integer, like `1/0`, and otherwise too large for a float.
+    /// Exactly 0 to a negative power is `[-inf, inf]`, like `1/0`.
     pub fn powf<R: Into<Flint<T>>>(&self, exp: R) -> Flint<T> {
         let (x, e) = (self.normalized(), exp.into().normalized());
         if x.is_nan() || e.is_nan() {
@@ -176,22 +175,16 @@ impl<T: MathLib> Flint<T> {
         x.power_corners(e)
     }
 
-    /// `0 ^ e`, which is exact for positive exponents.
+    /// `0 ^ e`, which is exact for positive exponents. Those from 0 up count.
     fn power_of_zero(e: Self) -> Self {
-        if e.odd_integers().is_some_and(|n| n.lb < T::zero()) {
+        let (zero, one) = (T::zero(), T::one());
+        if e.ub < zero {
             return Self::everything();
         }
-        // it is infinite below 0, 1 at 0, and 0 above
-        let bounds = |y: T| {
-            if y < T::zero() {
-                Flint { lb: T::max_value(), ub: T::infinity() }
-            } else if y == T::zero() {
-                Self::outward(T::one(), T::one())
-            } else {
-                Flint { lb: T::zero(), ub: T::zero() }
-            }
-        };
-        Flint { lb: bounds(e.ub).lb, ub: bounds(e.lb).ub }
+        Flint {
+            lb: if e.ub > zero { zero } else { one.nd() },
+            ub: if e.lb > zero { zero } else { one.nu() },
+        }
     }
 
     /// `self ^ e`, where `self` has negative values.
@@ -212,8 +205,8 @@ impl<T: MathLib> Flint<T> {
         let parts = [above, even, odd].into_iter().flatten();
         let all = parts.reduce(|a, b| Flint { lb: a.lb.min(b.lb), ub: a.ub.max(b.ub) });
         all.unwrap_or_else(|| {
-            // Nothing exists. Only a negative power of 0 has a limit.
-            if self.ub == T::zero() { Self::power_of_zero(e) } else { Self::nan() }
+            // no power exists; 0 is at the edge of where they do
+            if self.ub == T::zero() { Self::everything() } else { Self::nan() }
         })
     }
 
@@ -312,20 +305,49 @@ impl<T: MathLib> Flint<T> {
 
     /// Log with arbitrary interval base, as the quotient of two natural logs.
     ///
-    /// Returns NaN if self is entirely negative or if the base has a bound at or
-    /// below 0, and `[-inf, inf]` if the base contains 1.
+    /// Only the numbers above 0 in the base count, without 1: `log(2, [0, 1/2])` is
+    /// `[-1, 0]`, and `log(2, [1, 4])` is `[1/2, inf]`. A base with 1 inside gives
+    /// `[-inf, inf]`, except that the log of 1 is 0. So does a base without any such
+    /// number, as long as it reaches 0 or 1.
+    ///
+    /// Returns NaN if self or the base is entirely negative.
     pub fn log<R: Into<Flint<T>>>(&self, base: R) -> Flint<T> {
-        let b = base.into().normalized();
-        let y = self.ln();
-        if y.is_nan() || b.is_nan() || b.lb <= T::zero() {
+        let (zero, one) = (T::zero(), T::one());
+        let (x, b) = (self.normalized(), base.into().normalized());
+        let y = x.ln();
+        if y.is_nan() || b.is_nan() || b.ub < zero {
             return Self::nan();
         }
-        let has_pole = b.lb <= T::one() && b.ub >= T::one();
-        // inf/inf can be anything
-        if has_pole || (b.ub.is_infinite() && y.is_infinite()) {
+        let has_one = b.lb <= one && b.ub >= one;
+        if b.lb > zero && !has_one && !(b.ub.is_infinite() && y.is_infinite()) {
+            return y / b.ln();
+        }
+        // the base reaches a point where its logarithm is 0 or infinite
+        let is_one = |x: &Self| x.lb == one && x.ub == one;
+        if b.ub == zero || is_one(&b) {
             return Self::everything();
         }
-        y / b.ln()
+        if is_one(&x) {
+            return Self::outward(zero, zero);
+        }
+        if b.lb < one && b.ub > one {
+            return Self::everything();
+        }
+        if x.ub == zero {
+            // the limit is infinite for every base
+            let above_one = Self::outward(T::neg_infinity(), T::neg_infinity());
+            return if b.ub > one { above_one } else { -above_one };
+        }
+        x.signed_ln() / b.signed_ln()
+    }
+
+    /// The natural log, not rounded across 0, so that the log of 1 is exact.
+    fn signed_ln(&self) -> Self {
+        let y = self.ln();
+        Flint {
+            lb: if self.lb >= T::one() { y.lb.max(T::zero()) } else { y.lb },
+            ub: if self.ub <= T::one() { y.ub.min(T::zero()) } else { y.ub },
+        }
     }
 
     // --- Hyperbolic functions ---
@@ -1150,12 +1172,13 @@ mod test {
     fn test_log_with_a_base_around_one() {
         let two = flint(2.0, 2.0);
         assert!(is_everything(two.log(flint(0.5, 2.0))));
-        assert!(is_everything(two.log(flint(1.0, 2.0))));
-        assert!(is_everything(two.log(flint(0.5, 1.0))));
+        assert!(is_about(two.log(flint(1.0, 2.0)), 1.0, f64::INFINITY));
+        assert!(is_about(two.log(flint(0.5, 1.0)), f64::NEG_INFINITY, -1.0));
         assert!(contains(two.log(flint(2.0, 4.0)), 0.5));
         let large = flint(f64::MAX, f64::INFINITY);
-        assert!(is_everything(large.log(large)));
-        assert!(two.log(flint(0.0, 4.0)).is_nan());
+        let y = large.log(large);
+        assert!(y.lb <= 0.0 && y.lb > -1e-300 && y.ub == f64::INFINITY);
+        assert!(is_everything(two.log(flint(0.0, 4.0))));
     }
 
     #[test]

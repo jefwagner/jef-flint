@@ -4,18 +4,6 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **Tighter division when zero is a bound of the divisor.** The rule now
-  gives `[-inf, inf]` for any divisor containing zero. When zero is
-  only one of its bounds, the proper range is one-sided: `1/[0, a]` is
-  `[nd(1/a), inf]`, and `1/[-a, 0]` is `[-inf, nu(-1/a)]`. Benchmark both
-  rules, scalar and SIMD. If the proper range is as fast, use it; otherwise
-  keep the simple rule. `1/flint(0)` has to stay `[-inf, inf]`, to match
-  `flint(0) ** -1`. `[0, a] ** -1` already gives the one-sided range.
-
-- **`log(2, 0.0)` is NaN,** because the base reaches just below zero. Powers now
-  cut both arguments to the part where an answer exists (decision 15). To decide:
-  whether the base of `log` should be cut too.
-
 - **`bool(flint(0))` is `True`,** Python's default for any object. To decide:
   what "is zero" means for an interval. numpy-flint gives `False`.
 
@@ -33,6 +21,10 @@ Ideas and known problems, most important first. Triaged in planning.
   sample in the normal tests. Only x86-64 Linux has been tested.
 
 ## Small
+
+- `log(1, base)` could be ±5e-324 for every base, and `log(0, base)` `[1.8e308, inf]`,
+  as they are now for a base that touches 0 or 1 (`notes/arithmetic.md`, the end). That
+  would leave one way to calculate `log`, but changes some bits.
 
 - `pxfm` 0.2.4 is not correctly rounded in some of CORE-MATH's hardest cases, for
   `cbrt`, `sin`, `cos`, `pow` and `hypotf`. Harmless here; report it upstream.

@@ -24,6 +24,8 @@ mod math_lib;
 // Survey of the math functions against a correctly rounded library
 #[cfg(test)]
 mod math_survey;
+#[cfg(test)]
+mod domain_test;
 // Module for arrays that carry a shape
 mod nd;
 pub use nd::{

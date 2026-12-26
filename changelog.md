@@ -2,6 +2,21 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: one rule for division, `log` and powers
+
+`1 / [0, 4]` is now `[1/4, inf]`, and `log(2, 0.0)` is just below 0 instead of NaN.
+
+- **The rule:** cut the inputs to the pairs that have an answer. If there are none, as in
+  `1/0`, the result is `[-inf, inf]`, "no information".
+- **`flint(0) / b`** is 0 if `b` contains any nonzero number.
+- **`flint(0) ** -2`** and other negative powers of exactly 0 are `[-inf, inf]`.
+- **The laws of arithmetic are tested:** they hold with `==`, also around 0.
+  `notes/arithmetic.md` says why, and where they break down.
+- **Speed:** dividing arrays takes 15% less time without zeros in the divisor. Dividing f64
+  scalars takes 10% more.
+
+Tests: 451 in Rust and 618 in Python.
+
 ## 2026-12-26: powers of numbers around and below zero
 
 `flint(-2) ** 2.0` is now 4 and `flint(0.0) ** 0.5` is 0. Both were NaN.

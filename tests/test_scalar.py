@@ -247,6 +247,17 @@ def test_division_by_zero():
     assert math.isnan(f.lb) and math.isnan(f.ub)
 
 
+def test_zero_divided_by_an_interval_around_zero_is_zero():
+    for f in [flint(0) / 0.0, flint(0) / (flint(0.1) * 3 - flint(0.3))]:
+        assert bounds(f) == (-TINY, TINY)
+
+
+def test_divisor_that_ends_at_zero_gives_one_side():
+    # the square of an interval around 0 is nowhere negative
+    f = 1 / (flint(0.1) * 3 - flint(0.3)) ** 2
+    assert f.lb > 1e30 and f.ub == math.inf
+
+
 def test_everything_times_zero_is_everything():
     assert bounds((flint(1) / 0) * 0) == (-math.inf, math.inf)
 

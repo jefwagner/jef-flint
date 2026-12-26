@@ -299,6 +299,59 @@ def test_base_of_a_logarithm():
     assert_same(jef_flint.log(8, None), flint(8).log())
 
 
+def test_base_of_a_logarithm_at_zero_and_one():
+    everything = interval(-INF, INF)
+    for base in (0, 1, 1.0):
+        assert_same(jef_flint.log(2, base), everything)
+    f = jef_flint.log(2, 0.0)
+    assert -0.00094 < f.lb < -0.00093 and 0 <= f.ub < 1e-300
+    assert jef_flint.log(1, 1.0) == 0
+    a = flint_array.from_list([0, 0.0, 1, interval(1.0, 4.0), 4])
+    expected = flint_array.from_list([jef_flint.log(2, base) for base in a])
+    assert_same(jef_flint.log(2, a), expected)
+    assert math.isnan(jef_flint.log(2, -1).lb)
+
+
+# ---- The laws of arithmetic ----
+
+LAW_INPUTS = [
+    flint(0),
+    flint(0.0),
+    flint(1),
+    flint(-2),
+    flint(0.1),
+    flint(INF),
+    *(interval(*e) for e in [(0.0, 4.0), (-2.0, 0.0), (-1.0, 4.0), (2.0, 3.0)]),
+]
+
+
+def test_laws_of_arithmetic_hold_as_could_be_equal():
+    for a, b, c in itertools.product(LAW_INPUTS, repeat=3):
+        assert (a / b) * b == a
+        assert (a * b) / b == a
+        assert a / b == a * (1 / b)
+        assert (a + b) + c == a + (b + c)
+        assert (a * b) * c == a * (b * c)
+        assert a * (b + c) == a * b + a * c
+        assert (a + b) / c == a / c + b / c
+        assert (a * c) / (b * c) == a / b
+
+
+def test_laws_of_powers_and_logs_hold_as_could_be_equal():
+    for a in LAW_INPUTS:
+        assert a / a == 1
+        assert a**-2 * a**2 == 1
+        assert a**-2 == 1 / a**2
+        for b in LAW_INPUTS:
+            if a.ub >= 0 and b.ub >= 0:
+                assert a.log(b) * b.log() == a.log()
+        if a.ub >= 0:
+            assert a.sqrt() ** 2 == a
+        else:
+            # there is no real answer
+            assert math.isnan((a.sqrt() ** 2).lb)
+
+
 # ---- Powers and absolute values ----
 
 
@@ -346,7 +399,8 @@ def test_powers_at_the_edge_of_the_domain(base, exponent, result):
 
 def test_powers_of_zero_and_impossible_powers():
     zero = flint(0)
-    assert bits(zero**-1) == bits(1 / zero) == bits(zero**-1.0)
+    for exponent in (-1, -1.0, -2, -0.5):
+        assert bits(zero**exponent) == bits(1 / zero)
     assert (zero**0.5).lb == 0
     for exponent in (0.5, 1 / 3):
         assert math.isnan((flint(-8) ** exponent).lb)

@@ -334,7 +334,7 @@ macro_rules! survey {
                 }
                 let flints = (Flint { lb: x, ub: x }, Flint { lb: y, ub: y });
                 let (r, z) = (f.2(x, y), f.1(flints.0, flints.1));
-                if f.0 == "powf" && x == 0.0 && y < 0.0 && y % 2.0 == -1.0 {
+                if f.0 == "powf" && x == 0.0 && y < 0.0 {
                     // like 1/0; the reference takes 0 as coming from above
                     return tally.add(!is_everything(z), false, || format!("0, {y:e}: gave {z:?}"));
                 }
@@ -363,16 +363,15 @@ macro_rules! survey {
                     let integers: Vec<_> = integers.filter(|&n| y.lb <= n && n <= y.ub).collect();
                     ys.extend(integers);
                 }
-                if z.is_nan() && f.0 == "log" && y.lb <= 0.0 {
-                    return tally.add(false, false, String::new);
-                }
                 for &p in &xs {
                     for &q in &ys {
                         let r = f.2(p, q);
                         let is_origin = f.0 == "atan2" && p == 0.0 && q == 0.0;
                         // 0 has no negative powers, only limits, and from below
-                        // those are of the negative numbers next to it
-                        let is_pole = f.0 == "powf" && p == 0.0 && q < 0.0 && x.lb < 0.0 && x.ub == 0.0;
+                        // those are of the negative numbers next to it. There is no
+                        // log to base 0 or 1 either.
+                        let is_pole = (f.0 == "powf" && p == 0.0 && q < 0.0 && x.ub == 0.0)
+                            || (f.0 == "log" && (q == 0.0 || q == 1.0));
                         if r.is_nan() || is_origin || is_pole {
                             continue;
                         }
@@ -508,13 +507,9 @@ macro_rules! survey {
                     let sign = if n % 2.0 == 0.0 { 1.0 } else { -1.0 };
                     values.push(if x.ub < 0.0 { pow(x.ub, n) } else { sign * pow(0.0, n) });
                 }
-                let is_zero = x.lb == 0.0 && x.ub == 0.0;
-                if is_zero && y.lb < 0.0 {
-                    let has_odd = integers().any(|n| n < 0.0 && n % 2.0 != 0.0);
-                    values.push(if has_odd { $T::NEG_INFINITY } else { $T::INFINITY });
-                    values.push($T::INFINITY);
-                } else if values.is_empty() && x.ub == 0.0 {
-                    values.push($T::INFINITY);
+                if values.is_empty() && x.ub == 0.0 {
+                    // like 1/0
+                    values.extend([$T::NEG_INFINITY, $T::INFINITY]);
                 }
                 hull(values.into_iter())
             }
@@ -592,10 +587,10 @@ macro_rules! survey {
                     let (x, y) = power_arguments(&mut rng);
                     let (p, q) = (part(x, &mut rng), part(y, &mut rng));
                     let (all, some) = (x.powf(y), p.powf(q));
-                    // bases that are taken as exactly 0 get a wider answer
+                    // without any power that exists, the answer is wider
                     let has_integer = q.lb.ceil() <= q.ub;
-                    let is_zero = p.ub == 0.0 && q.lb < 0.0 && (p.lb == 0.0 || (q.ub < 0.0 && !has_integer));
-                    if some.is_nan() || is_zero {
+                    let has_none = p.ub == 0.0 && q.ub < 0.0 && (p.lb == 0.0 || !has_integer);
+                    if some.is_nan() || has_none {
                         continue;
                     }
                     checked += 1;
@@ -661,11 +656,11 @@ macro_rules! survey {
                 assert_eq!(bounds(0.0, -inf, -max), (-inf, inf));
             }
 
-            /// The table in `notes/goal-2026-12-26-power-domain.md`.
+            /// The table in `notes/goal-2026-12-26-power-domain.md`, with the
+            /// changes of `notes/goal-2026-12-26-division-log-base.md`.
             #[test]
             fn test_powers_at_the_edge_of_the_domain() {
                 let inf = $T::INFINITY;
-                let max = $T::MAX;
                 let flint = |(lb, ub): ($T, $T)| Flint { lb, ub };
                 // a float as an exponent is an interval, an int is exact
                 let float = |e: $T| (e.next_down(), e.next_up());
@@ -689,13 +684,14 @@ macro_rules! survey {
                     ((-2.0, 0.0), int(-1.0), Some((-inf, -0.5))),
                     ((-2.0, 0.0), float(-1.0), Some((-inf, -0.5))),
                     ((-2.0, 0.0), float(0.5), Some((0.0, 0.0))),
-                    ((-2.0, 0.0), float(-0.5), Some((max, inf))),
+                    ((-2.0, 0.0), float(-0.5), Some((-inf, inf))),
                     ((0.0, 0.0), int(-1.0), Some((-inf, inf))),
                     ((0.0, 0.0), float(-1.0), Some((-inf, inf))),
                     ((0.0, 0.0), int(-3.0), Some((-inf, inf))),
-                    ((0.0, 0.0), (-1.0, 1.0), Some((-inf, inf))),
-                    ((0.0, 0.0), int(-2.0), Some((max, inf))),
-                    ((0.0, 0.0), float(-0.5), Some((max, inf))),
+                    ((0.0, 0.0), (-1.0, 1.0), Some((0.0, 1.0))),
+                    ((0.0, 0.0), (-0.5, 0.5), Some((0.0, 1.0))),
+                    ((0.0, 0.0), int(-2.0), Some((-inf, inf))),
+                    ((0.0, 0.0), float(-0.5), Some((-inf, inf))),
                     ((0.0, 0.0), int(0.0), Some((1.0, 1.0))),
                     ((0.0, 0.0), float(0.5), Some((0.0, 0.0))),
                 ];

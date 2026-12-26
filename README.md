@@ -85,6 +85,10 @@ when their intervals overlap, meaning they could be the same number, and one
 is less than another only when the intervals don't overlap. With flints,
 `flint(0.2)*3 == flint(0.6)` is true.
 
+In that sense the laws of arithmetic hold: `(a/b)*b == a` is true, even if `b` is 0. But
+`==` is not transitive, and `a - a` is not exactly 0.
+[Which laws hold](notes/arithmetic.md) has the details.
+
 [`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
 idea at length.
 

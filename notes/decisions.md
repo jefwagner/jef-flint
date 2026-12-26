@@ -33,7 +33,8 @@ Decided by jef later:
     can't be told apart from an overflow, so `flint(inf)` is `[max, inf]`.
 13. **Any divisor containing zero gives `[-inf, inf]`** (2026-12-26), even if
     zero is only one of its bounds. Simple is preferred; the tighter one-sided
-    range replaces it only if a benchmark shows it is as fast (`backlog.md`).
+    range replaces it only if a benchmark shows it is as fast. **Replaced by
+    decision 16.**
 14. **`[-inf, inf] * 0` is `[-inf, inf]`** (2026-12-26). In general, a product
     that comes out NaN without a NaN operand gives `[-inf, inf]`. The IEEE
     1788 drafts give `[0, 0]`, but here `[-inf, inf]` can also come from
@@ -44,4 +45,13 @@ Decided by jef later:
     `[-1, 4] ** 0.5` is `[0, 2]`. A wide exponent may give a wide answer:
     `flint(-2) ** [2, 3]` is `[-8, 4]`. `flint(0) ** -1` is `[-inf, inf]`, like
     `1/flint(0)`, but `[0, 4] ** -1` stays `[1/4, inf]`, because only 0 itself
-    is invalid there. Details: `notes/elementary-functions.md`.
+    is invalid there. Details: `notes/elementary-functions.md`. Decision 16
+    extends this to every negative power of exactly 0.
+16. **One rule for division, `log` and powers** (2026-12-26). Cut the inputs to the
+    valid pairs, and give the interval around their answers: `1 / [0, 4]` is
+    `[1/4, inf]`, `flint(0) / b` is 0 if `b` contains any nonzero value, and
+    `log(2, 0.0)` is just below 0. Without a valid pair, an input that reaches the
+    edge of the domain gives `[-inf, inf]`, as in `1/0`, `0/0`, `0**-2` and
+    `log(2, 0)`; one entirely outside gives NaN. This keeps the laws of arithmetic
+    true with `==`. jef accepted that division may be slower for it. Details:
+    `notes/arithmetic.md`.
