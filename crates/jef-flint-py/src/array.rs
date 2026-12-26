@@ -8,7 +8,9 @@ use pyo3::exceptions::{PyIndexError, PyOverflowError, PyTypeError, PyValueError}
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyEllipsis, PySlice, PyTuple};
 
-use crate::operand::{Arithmetic, Operand, binary, compare};
+use crate::functions::{docstring, logarithm, with_argument};
+use crate::list::array_from_list;
+use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power};
 use crate::{export, numpy};
 
 /// Arrays with more elements than this print only their shape.
@@ -17,7 +19,8 @@ const MAX_PRINTED: usize = 100;
 /// An n-dimensional array of rounded floating-point intervals.
 ///
 /// Make one with `flint_array.from_numpy(x)`, which puts an interval around
-/// each number, or with `flint_array.from_bounds(lb, ub)`.
+/// each number, with `flint_array.from_list([1, 0.5])`, or with
+/// `flint_array.from_bounds(lb, ub)`.
 ///
 /// Arithmetic and comparison are elementwise, for an array of the same shape or
 /// a single number; there is no broadcasting. Slices are copies: assigning to
@@ -187,8 +190,8 @@ impl PyFlintArray {
     #[pyo3(signature = (*_args, **_kwargs))]
     fn py_new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Err(PyTypeError::new_err(
-            "make a flint_array with flint_array.from_numpy(x) or \
-             flint_array.from_bounds(lb, ub)",
+            "make a flint_array with flint_array.from_numpy(x), \
+             flint_array.from_list(x) or flint_array.from_bounds(lb, ub)",
         ))
     }
 
@@ -201,6 +204,23 @@ impl PyFlintArray {
     #[pyo3(signature = (x, /))]
     fn from_numpy(x: &Bound<'_, PyAny>) -> PyResult<Self> {
         numpy::array_from_numbers(x).map(Self::from_core)
+    }
+
+    /// An array of the numbers in a list, where nested lists give more
+    /// dimensions. Tuples count as lists.
+    ///
+    /// Each element is converted as `flint` does it, so in `[1, 0.1]` the 1 is
+    /// exact and the 0.1 is widened.
+    #[staticmethod]
+    #[pyo3(signature = (x, /))]
+    fn from_list(x: &Bound<'_, PyAny>) -> PyResult<Self> {
+        match array_from_list(x)? {
+            Some(array) => Ok(Self::from_core(array)),
+            None => Err(PyTypeError::new_err(format!(
+                "from_list() needs a list or tuple, not '{}'",
+                x.get_type().name()?
+            ))),
+        }
     }
 
     /// An array with exactly these lower and upper bounds, from two float
@@ -404,6 +424,153 @@ impl PyFlintArray {
 
     fn __rtruediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         binary(Arithmetic::Div, self.operand(), other, true)
+    }
+
+    fn __pow__<'py>(
+        &self,
+        exponent: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        power(self.operand(), exponent, modulo, false)
+    }
+
+    fn __rpow__<'py>(
+        &self,
+        base: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        power(self.operand(), base, modulo, true)
+    }
+
+    fn __abs__(&self) -> Self {
+        Self::from_core(self.data().abs())
+    }
+
+    // ---- Elementary functions ----
+    //
+    // PyO3 takes the methods of a class from one block and doesn't expand macros
+    // in it, so they are written out.
+
+    #[doc = docstring!(sqrt)]
+    fn sqrt(&self) -> Self {
+        Self::from_core(self.data().sqrt())
+    }
+
+    #[doc = docstring!(cbrt)]
+    fn cbrt(&self) -> Self {
+        Self::from_core(self.data().cbrt())
+    }
+
+    #[doc = docstring!(exp)]
+    fn exp(&self) -> Self {
+        Self::from_core(self.data().exp())
+    }
+
+    #[doc = docstring!(exp2)]
+    fn exp2(&self) -> Self {
+        Self::from_core(self.data().exp2())
+    }
+
+    #[doc = docstring!(expm1)]
+    fn expm1(&self) -> Self {
+        Self::from_core(self.data().exp_m1())
+    }
+
+    #[doc = docstring!(log2)]
+    fn log2(&self) -> Self {
+        Self::from_core(self.data().log2())
+    }
+
+    #[doc = docstring!(log10)]
+    fn log10(&self) -> Self {
+        Self::from_core(self.data().log10())
+    }
+
+    #[doc = docstring!(log1p)]
+    fn log1p(&self) -> Self {
+        Self::from_core(self.data().ln_1p())
+    }
+
+    #[doc = docstring!(sin)]
+    fn sin(&self) -> Self {
+        Self::from_core(self.data().sin())
+    }
+
+    #[doc = docstring!(cos)]
+    fn cos(&self) -> Self {
+        Self::from_core(self.data().cos())
+    }
+
+    #[doc = docstring!(tan)]
+    fn tan(&self) -> Self {
+        Self::from_core(self.data().tan())
+    }
+
+    #[doc = docstring!(asin)]
+    fn asin(&self) -> Self {
+        Self::from_core(self.data().asin())
+    }
+
+    #[doc = docstring!(acos)]
+    fn acos(&self) -> Self {
+        Self::from_core(self.data().acos())
+    }
+
+    #[doc = docstring!(atan)]
+    fn atan(&self) -> Self {
+        Self::from_core(self.data().atan())
+    }
+
+    #[doc = docstring!(sinh)]
+    fn sinh(&self) -> Self {
+        Self::from_core(self.data().sinh())
+    }
+
+    #[doc = docstring!(cosh)]
+    fn cosh(&self) -> Self {
+        Self::from_core(self.data().cosh())
+    }
+
+    #[doc = docstring!(tanh)]
+    fn tanh(&self) -> Self {
+        Self::from_core(self.data().tanh())
+    }
+
+    #[doc = docstring!(asinh)]
+    fn asinh(&self) -> Self {
+        Self::from_core(self.data().asinh())
+    }
+
+    #[doc = docstring!(acosh)]
+    fn acosh(&self) -> Self {
+        Self::from_core(self.data().acosh())
+    }
+
+    #[doc = docstring!(atanh)]
+    fn atanh(&self) -> Self {
+        Self::from_core(self.data().atanh())
+    }
+
+    #[doc = docstring!(log)]
+    #[pyo3(signature = (base=None))]
+    fn log<'py>(
+        &self,
+        py: Python<'py>,
+        base: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        logarithm(self.operand(), base, py)
+    }
+
+    #[doc = docstring!(atan2)]
+    #[pyo3(signature = (x, /))]
+    fn atan2<'py>(&self, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        with_argument(Binary::Atan2, self.operand(), x)
+    }
+
+    #[doc = docstring!(hypot)]
+    #[pyo3(signature = (y, /))]
+    fn hypot<'py>(&self, y: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        with_argument(Binary::Hypot, self.operand(), y)
     }
 
     // ---- Comparison ----

@@ -5,7 +5,8 @@ use pyo3::basic::CompareOp;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 
-use crate::operand::{Arithmetic, Operand, binary, compare, to_flint};
+use crate::functions::{docstring, logarithm, with_argument};
+use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power, to_flint};
 
 /// A rounded floating-point interval.
 ///
@@ -93,6 +94,153 @@ impl PyFlint {
 
     fn __rtruediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         binary(Arithmetic::Div, Operand::Scalar(self.0), other, true)
+    }
+
+    fn __pow__<'py>(
+        &self,
+        exponent: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        power(Operand::Scalar(self.0), exponent, modulo, false)
+    }
+
+    fn __rpow__<'py>(
+        &self,
+        base: &Bound<'py, PyAny>,
+        modulo: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        power(Operand::Scalar(self.0), base, modulo, true)
+    }
+
+    fn __abs__(&self) -> Self {
+        PyFlint(self.0.abs())
+    }
+
+    // ---- Elementary functions ----
+    //
+    // PyO3 takes the methods of a class from one block and doesn't expand macros
+    // in it, so they are written out.
+
+    #[doc = docstring!(sqrt)]
+    fn sqrt(&self) -> Self {
+        PyFlint(self.0.sqrt())
+    }
+
+    #[doc = docstring!(cbrt)]
+    fn cbrt(&self) -> Self {
+        PyFlint(self.0.cbrt())
+    }
+
+    #[doc = docstring!(exp)]
+    fn exp(&self) -> Self {
+        PyFlint(self.0.exp())
+    }
+
+    #[doc = docstring!(exp2)]
+    fn exp2(&self) -> Self {
+        PyFlint(self.0.exp2())
+    }
+
+    #[doc = docstring!(expm1)]
+    fn expm1(&self) -> Self {
+        PyFlint(self.0.exp_m1())
+    }
+
+    #[doc = docstring!(log2)]
+    fn log2(&self) -> Self {
+        PyFlint(self.0.log2())
+    }
+
+    #[doc = docstring!(log10)]
+    fn log10(&self) -> Self {
+        PyFlint(self.0.log10())
+    }
+
+    #[doc = docstring!(log1p)]
+    fn log1p(&self) -> Self {
+        PyFlint(self.0.ln_1p())
+    }
+
+    #[doc = docstring!(sin)]
+    fn sin(&self) -> Self {
+        PyFlint(self.0.sin())
+    }
+
+    #[doc = docstring!(cos)]
+    fn cos(&self) -> Self {
+        PyFlint(self.0.cos())
+    }
+
+    #[doc = docstring!(tan)]
+    fn tan(&self) -> Self {
+        PyFlint(self.0.tan())
+    }
+
+    #[doc = docstring!(asin)]
+    fn asin(&self) -> Self {
+        PyFlint(self.0.asin())
+    }
+
+    #[doc = docstring!(acos)]
+    fn acos(&self) -> Self {
+        PyFlint(self.0.acos())
+    }
+
+    #[doc = docstring!(atan)]
+    fn atan(&self) -> Self {
+        PyFlint(self.0.atan())
+    }
+
+    #[doc = docstring!(sinh)]
+    fn sinh(&self) -> Self {
+        PyFlint(self.0.sinh())
+    }
+
+    #[doc = docstring!(cosh)]
+    fn cosh(&self) -> Self {
+        PyFlint(self.0.cosh())
+    }
+
+    #[doc = docstring!(tanh)]
+    fn tanh(&self) -> Self {
+        PyFlint(self.0.tanh())
+    }
+
+    #[doc = docstring!(asinh)]
+    fn asinh(&self) -> Self {
+        PyFlint(self.0.asinh())
+    }
+
+    #[doc = docstring!(acosh)]
+    fn acosh(&self) -> Self {
+        PyFlint(self.0.acosh())
+    }
+
+    #[doc = docstring!(atanh)]
+    fn atanh(&self) -> Self {
+        PyFlint(self.0.atanh())
+    }
+
+    #[doc = docstring!(log)]
+    #[pyo3(signature = (base=None))]
+    fn log<'py>(
+        &self,
+        py: Python<'py>,
+        base: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        logarithm(Operand::Scalar(self.0), base, py)
+    }
+
+    #[doc = docstring!(atan2)]
+    #[pyo3(signature = (x, /))]
+    fn atan2<'py>(&self, x: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        with_argument(Binary::Atan2, Operand::Scalar(self.0), x)
+    }
+
+    #[doc = docstring!(hypot)]
+    #[pyo3(signature = (y, /))]
+    fn hypot<'py>(&self, y: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        with_argument(Binary::Hypot, Operand::Scalar(self.0), y)
     }
 
     // ---- Comparison ----

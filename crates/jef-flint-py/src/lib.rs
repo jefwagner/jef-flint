@@ -7,6 +7,8 @@ use pyo3::prelude::*;
 
 mod array;
 mod export;
+mod functions;
+mod list;
 mod numpy;
 mod operand;
 mod scalar;
@@ -23,6 +25,7 @@ mod _jef_flint {
 
     #[pymodule_init]
     fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {
+        crate::functions::add_to(m)?;
         m.add("__version__", env!("CARGO_PKG_VERSION"))
     }
 }

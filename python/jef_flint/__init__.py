@@ -1,5 +1,63 @@
-"""Rounded floating-point intervals."""
+"""Rounded floating-point intervals.
 
-from ._jef_flint import __version__, flint, flint_array
+The elementary functions here take flints, flint arrays, numbers, numpy arrays
+and lists, and always give a flint or a flint_array.
+"""
 
-__all__ = ["__version__", "flint", "flint_array"]
+from ._jef_flint import (
+    __version__,
+    acos,
+    acosh,
+    asin,
+    asinh,
+    atan,
+    atan2,
+    atanh,
+    cbrt,
+    cos,
+    cosh,
+    exp,
+    exp2,
+    expm1,
+    flint,
+    flint_array,
+    hypot,
+    log,
+    log1p,
+    log2,
+    log10,
+    sin,
+    sinh,
+    sqrt,
+    tan,
+    tanh,
+)
+
+__all__ = [
+    "__version__",
+    "acos",
+    "acosh",
+    "asin",
+    "asinh",
+    "atan",
+    "atan2",
+    "atanh",
+    "cbrt",
+    "cos",
+    "cosh",
+    "exp",
+    "exp2",
+    "expm1",
+    "flint",
+    "flint_array",
+    "hypot",
+    "log",
+    "log10",
+    "log1p",
+    "log2",
+    "sin",
+    "sinh",
+    "sqrt",
+    "tan",
+    "tanh",
+]
