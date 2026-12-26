@@ -20,7 +20,7 @@ fix removes its entry from `backlog.md`.
   returns `[-inf, inf]`, also when zero is only a bound of the divisor or the
   whole divisor (decided by jef). NaN in either operand still gives NaN.
   - The wrong comment above `Div` in `arith.rs` is corrected.
-- [ ] **3. Make array division follow the same rule.** The 20 copies of the
+- [x] **3. Make array division follow the same rule.** The 20 copies of the
   division code in `arith.rs` move to shared helpers.
   - Tests check that every array type and operand order, assignment operators
     included, matches the scalar in both the SIMD lanes and the remainder.

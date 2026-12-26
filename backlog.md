@@ -4,14 +4,9 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Core bugs
 
-Found on 2026-12-25; fix them in the session after the first binding. The
-second has a strict `xfail` test in `tests/test_scalar.py`: remove the marker
-with the fix. The first breaks containment.
+Found on 2026-12-25; fix it in the session after the first binding. It has a
+strict `xfail` test in `tests/test_scalar.py`: remove the marker with the fix.
 
-- **Array division by an interval that contains zero.** The scalar `Div`
-  gives `[-inf, inf]`, but the array operators in `arith.rs` still take the
-  smallest and largest of the four boundary quotients, which is wrong when
-  zero lies inside the divisor. Python can't reach them yet.
 - **Negative numbers print long.** `flint(-1.5)` prints as
   `-1.4999999999999998`, because `Display` in `fmt.rs` shortens the upper
   bound toward zero, which leaves a negative interval. Containment holds; the
