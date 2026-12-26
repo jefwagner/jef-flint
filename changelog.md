@@ -2,6 +2,22 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: powers of numbers around and below zero
+
+`flint(-2) ** 2.0` is now 4 and `flint(0.0) ** 0.5` is 0. Both were NaN.
+
+- **The rule:** base and exponent are cut to the pairs that have a real answer. For
+  negative numbers, those are the integers in the exponent. The result is NaN only
+  if there are none.
+- **0 to a negative odd power** is `[-inf, inf]`, like `1/flint(0)`.
+- **No power is rounded across 0** any more, and powers of exactly 0 are exact.
+- **Speed:** exact exponents of positive numbers take about 30% less time. Powers of
+  negative numbers take up to 1.7 times as long.
+
+The reasons are in `notes/elementary-functions.md`.
+
+Tests: 433 in Rust and 613 in Python.
+
 ## 2026-12-26: elementary functions in Python
 
 `jef_flint.sin(math.pi) == 0` is now `True`. The core's elementary functions work

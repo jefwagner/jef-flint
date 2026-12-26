@@ -39,3 +39,9 @@ Decided by jef later:
     1788 drafts give `[0, 0]`, but here `[-inf, inf]` can also come from
     `1/0`, where no true answer exists. The wide result contains 0, so it is
     safe in both cases. `flint(inf) * 0` is still ±5e-324.
+15. **Powers use every pair that exists** (2026-12-26). Base and exponent are
+    cut together to the pairs with a real answer, so `flint(-2) ** 2.0` is 4 and
+    `[-1, 4] ** 0.5` is `[0, 2]`. A wide exponent may give a wide answer:
+    `flint(-2) ** [2, 3]` is `[-8, 4]`. `flint(0) ** -1` is `[-inf, inf]`, like
+    `1/flint(0)`, but `[0, 4] ** -1` stays `[1/4, inf]`, because only 0 itself
+    is invalid there. Details: `notes/elementary-functions.md`.

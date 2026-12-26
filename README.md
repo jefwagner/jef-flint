@@ -71,8 +71,9 @@ True
 - **Outside its domain a function gives NaN** and doesn't raise an error. If only
   part of the interval is outside, the result is that of the part inside.
 - **Powers and absolute values** are `a ** b`, `pow(a, b)` and `abs(a)`.
-- **Use ints as exponents where you can.** For now, `flint(-2) ** 2.0` and
-  `flint(0.0) ** 0.5` give NaN. `flint(-2) ** 2` and `flint(0.0).sqrt()` work.
+- **For negative numbers only the integers in an exponent count.** So
+  `flint(-2) ** 2.0` is 4, and `flint(-2) ** 0.5` is NaN. An exponent that holds
+  both 2 and 3 gives `[-8, 4]`.
 - **numpy's own functions** don't take flints: `np.sin(a)` raises `TypeError`.
 
 ## What is a flint?
