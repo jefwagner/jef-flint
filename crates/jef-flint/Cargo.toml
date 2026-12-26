@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 num-traits = "0.2.19"
+# Pinned: survey a new version before using it, see notes/elementary-functions.md
+pxfm = "=0.2.4"
 ryu = "1.0.23"
 
 [dev-dependencies]

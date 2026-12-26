@@ -281,6 +281,8 @@ def main():
         for name in RANGES:
             for form in ("point", "range"):
                 row = table[name, form]
+                if not row["checked"]:
+                    continue
                 bad = row["miss"] + row["wide"]
                 total += bad
                 print(

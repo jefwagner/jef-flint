@@ -39,8 +39,13 @@ impl Rng {
 #[derive(Default, Clone, Debug)]
 struct Tally {
     checked: u64,
-    /// Results that may not contain the exact answer.
+    /// Results that do not contain the exact answer.
     misses: u64,
+    /// Results with a bound equal to the reference. The exact answer is within
+    /// half a ULP of the reference, on either side, so it may be left out.
+    unsure: u64,
+    /// The first of those, as lines for `survey/check.py`, which decides.
+    undecided: Vec<String>,
     /// Results more than 2 ULP wider than needed, on either side.
     wide: u64,
     /// The first few of both, as text.
@@ -58,30 +63,50 @@ impl Tally {
         }
     }
 
+    fn add_unsure(&mut self, line: impl Fn() -> String) {
+        self.unsure += 1;
+        if self.undecided.len() < 20_000 {
+            self.undecided.push(line());
+        }
+    }
+
     fn join(&mut self, other: Tally) {
         self.checked += other.checked;
         self.misses += other.misses;
         self.wide += other.wide;
+        self.unsure += other.unsure;
+        self.undecided.extend(other.undecided);
         self.examples.extend(other.examples);
         self.examples.truncate(3);
     }
 }
 
 /// Prints all tallies, and fails if any has a miss or a wide result.
-fn report(tallies: Vec<(String, Tally)>) {
+///
+/// Unsure results fail too, unless `DUMP` names a directory. Then they are
+/// written to a file there, whose name ends in the float type, for `check.py`.
+fn report(name: &str, float: &str, tallies: Vec<(String, Tally)>) {
     let mut failed = Vec::new();
-    for (name, t) in &tallies {
+    let directory = std::env::var("DUMP").ok();
+    let mut undecided = String::new();
+    for (function, t) in &tallies {
         println!(
-            "{name:12} checked {:>11}  misses {:>9}  wide {:>9}",
-            t.checked, t.misses, t.wide
+            "{function:12} checked {:>11}  misses {:>9}  wide {:>9}  unsure {:>9}",
+            t.checked, t.misses, t.wide, t.unsure
         );
         for example in &t.examples {
             println!("             {example}");
         }
-        assert!(t.checked > 0, "nothing was checked for {name}");
-        if t.misses + t.wide > 0 {
-            failed.push(name.clone());
+        assert!(t.checked > 0, "nothing was checked for {function}");
+        let is_written = directory.is_some() && t.unsure == t.undecided.len() as u64;
+        if t.misses + t.wide > 0 || (t.unsure > 0 && !is_written) {
+            failed.push(function.clone());
         }
+        undecided.extend(t.undecided.iter().map(|line| format!("{line}\n")));
+    }
+    if let Some(directory) = directory {
+        std::fs::write(format!("{directory}/unsure-{name}-{float}.txt"), undecided)
+            .expect("can't write the unsure results");
     }
     assert!(failed.is_empty(), "failed: {failed:?}");
 }
@@ -134,15 +159,28 @@ macro_rules! survey {
                 if bits < 0 { ($I::MIN as i64).wrapping_sub(bits) } else { bits }
             }
 
-            /// Whether `[lb, ..]` certainly holds a number that rounds to `r`.
-            fn above(lb: $T, r: $T) -> bool {
-                // equality only counts where the bound is exact
-                lb < r || (lb == r && (r == 0.0 || r.abs() == 1.0 || r == $T::NEG_INFINITY))
+            /// Whether `f` certainly misses a number that rounds to `lo` or `hi`.
+            fn missed(f: Flint<$T>, lo: $T, hi: $T) -> bool {
+                !(f.lb <= lo && hi <= f.ub)
             }
 
-            /// Whether `f` may miss a number that rounds to `lo` or `hi`.
-            fn missed(f: Flint<$T>, lo: $T, hi: $T) -> bool {
-                !(above(f.lb, lo) && above(-f.ub, -hi))
+            /// Whether `f` ends right at a number that `lo` or `hi` is rounded
+            /// from. These are fine: 0 and ±1, where the bound is exact.
+            fn is_unsure(f: Flint<$T>, lo: $T, hi: $T) -> bool {
+                let at = |bound: $T, r: $T, end: $T| {
+                    bound == r && !(r == 0.0 || r.abs() == 1.0 || r == end)
+                };
+                at(f.lb, lo, $T::NEG_INFINITY) || at(f.ub, hi, $T::INFINITY)
+            }
+
+            /// A line for `check.py`: the arguments and the result.
+            fn line(name: &str, kind: &str, flints: &[Flint<$T>]) -> String {
+                let mut line = format!("{name} {kind}");
+                for f in flints {
+                    let bits = [f.lb, f.ub].map(|x| (x as f64).to_bits());
+                    line += &format!(" {:x} {:x}", bits[0], bits[1]);
+                }
+                line
             }
 
             fn wide(f: Flint<$T>, lo: $T, hi: $T) -> bool {
@@ -214,6 +252,8 @@ macro_rules! survey {
             /// function can turn or stop.
             fn inside(x: Flint<$T>, rng: &mut Rng) -> Vec<$T> {
                 let (a, b) = (x.lb.clamp($T::MIN, $T::MAX), x.ub.clamp($T::MIN, $T::MAX));
+                // -0 counts as 0
+                let (a, b) = (a + 0.0, b + 0.0);
                 let mut points = vec![a, b];
                 for _ in 0..4 {
                     points.push((a as f64 + (b as f64 - a as f64) * rng.unit()) as $T);
@@ -245,8 +285,11 @@ macro_rules! survey {
                 if r.is_nan() {
                     tally.add(!y.is_nan(), false, || format!("{x:e} is outside, gave {y:?}"));
                 } else {
-                    let is_exact = f.0 == "abs" && y.lb == r && y.ub == r;
-                    tally.add(missed(y, r, r) && !is_exact, wide(y, r, r), || {
+                    let missed = missed(y, r, r);
+                    if !missed && f.0 != "abs" && is_unsure(y, r, r) {
+                        tally.add_unsure(|| line(f.0, "point", &[Flint { lb: x, ub: x }, y]));
+                    }
+                    tally.add(missed, wide(y, r, r), || {
                         format!("{x:e} is about {r:e}, gave [{:e}, {:e}]", y.lb, y.ub)
                     });
                 }
@@ -273,15 +316,24 @@ macro_rules! survey {
                     // the answer is allowed to be wider close to a width of π
                     || (f.0 == "tan" && (x.ub as f64 - x.lb as f64 - PI).abs() < 1e-5);
                 // `abs` is exact, and keeps an infinite bound as it is
-                let is_exact = f.0 == "abs" && y.ub == hi && (y.lb == lo || x.lb.abs() == y.lb || x.ub.abs() == y.lb);
-                let missed = missed && !is_exact;
-                tally.add(missed, !is_exempt && !is_exact && wide(y, lo, hi), || {
+                let is_abs = f.0 == "abs";
+                let missed = missed && !(is_abs && y.lb.is_infinite());
+                if !missed && !is_abs && !is_everything(y) && is_unsure(y, lo, hi) {
+                    tally.add_unsure(|| line(f.0, "range", &[x, y]));
+                }
+                tally.add(missed, !is_exempt && wide(y, lo, hi), || {
                     format!("{x:?} is about [{lo:e}, {hi:e}], gave [{:e}, {:e}]", y.lb, y.ub)
                 });
             }
 
             fn check_points2(f: &Binary, x: $T, y: $T, tally: &mut Tally) {
-                let (r, z) = (f.2(x, y), f.1(Flint { lb: x, ub: x }, Flint { lb: y, ub: y }));
+                // -0 counts as 0, and the origin has no angle
+                let (x, y) = (x + 0.0, y + 0.0);
+                if f.0 == "atan2" && x == 0.0 && y == 0.0 {
+                    return;
+                }
+                let flints = (Flint { lb: x, ub: x }, Flint { lb: y, ub: y });
+                let (r, z) = (f.2(x, y), f.1(flints.0, flints.1));
                 // powers of negative numbers have rules of their own, and the
                 // reference for `log` is itself rounded more than once
                 if r.is_nan() || f.0 == "log" {
@@ -289,7 +341,11 @@ macro_rules! survey {
                     let missed = missed && !is_everything(z);
                     return tally.add(missed, false, || format!("{x:e}, {y:e}: {r:e}, gave {z:?}"));
                 }
-                tally.add(missed(z, r, r), wide(z, r, r), || {
+                let missed = missed(z, r, r);
+                if !missed && is_unsure(z, r, r) {
+                    tally.add_unsure(|| line(f.0, "point", &[flints.0, flints.1, z]));
+                }
+                tally.add(missed, wide(z, r, r), || {
                     format!("{x:e}, {y:e} is about {r:e}, gave [{:e}, {:e}]", z.lb, z.ub)
                 });
             }
@@ -308,16 +364,14 @@ macro_rules! survey {
                         if r.is_nan() || is_origin {
                             continue;
                         }
-                        let holds = |r: $T| {
-                            if f.0 == "log" {
-                                z.lb <= r && r <= z.ub
-                            } else {
-                                !missed(z, r, r)
-                            }
-                        };
-                        // angles are right modulo 2π
-                        let turned = (r as f64 + TAU) as $T;
-                        let missed = !holds(r) && !(f.0 == "atan2" && holds(turned));
+                        // angles are right modulo 2π, which is rounded here
+                        let turned = r as f64 + TAU;
+                        let turned = z.lb.next_down() as f64 <= turned
+                            && turned <= z.ub.next_up() as f64;
+                        let missed = missed(z, r, r) && !(f.0 == "atan2" && turned);
+                        if !missed && f.0 != "log" && !is_everything(z) && is_unsure(z, r, r) {
+                            tally.add_unsure(|| line(f.0, "range", &[x, y, z]));
+                        }
                         tally.add(missed, false, || {
                             format!("{x:?}, {y:?}: {r:e} at {p:e}, {q:e}, gave {z:?}")
                         });
@@ -379,7 +433,7 @@ macro_rules! survey {
             }
 
             /// Every function, `scale` times the size of the normal tests.
-            fn all(scale: u64, run: impl Fn(&(dyn Fn(u64, u64) -> Tally + Sync), u64) -> Tally) {
+            fn all(name: &str, scale: u64, run: impl Fn(&(dyn Fn(u64, u64) -> Tally + Sync), u64) -> Tally) {
                 let mut tallies = Vec::new();
                 for f in UNARY {
                     let t = run(&|seed, n| points(f, seed, n), 20_000 * scale);
@@ -393,12 +447,12 @@ macro_rules! survey {
                     let t = run(&|seed, n| boxes(f, seed, n), 1_000 * scale);
                     tallies.push((format!("{} ranges", f.0), t));
                 }
-                report(tallies);
+                report(name, stringify!($T), tallies);
             }
 
             #[test]
             fn test_sample() {
-                all(1, |check, count| check(1, count));
+                all("sample", 1, |check, count| check(1, count));
             }
 
             #[test]
@@ -438,7 +492,7 @@ macro_rules! survey {
             #[test]
             #[ignore = "full survey, about a minute in a release build"]
             fn full_random() {
-                all(500, |check, count| {
+                all("random", 500, |check, count| {
                     in_parallel(|part, parts| check(100 + part, count / parts))
                 });
             }
@@ -486,7 +540,7 @@ macro_rules! survey {
                 // there are no lists for some functions
                 tallies.retain(|(_, tally)| tally.checked > 0);
                 assert!(!tallies.is_empty(), "no worst cases in {directory}");
-                report(tallies);
+                report("worst", stringify!($T), tallies);
             }
 
             /// Writes points, intervals and results for `survey/check.py`.
@@ -497,35 +551,30 @@ macro_rules! survey {
                 let path = std::env::var("DUMP").expect("DUMP is not set");
                 let path = format!("{path}/{}.txt", stringify!($T));
                 let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-                let mut line = |name: &str, kind: &str, flints: &[Flint<$T>]| {
-                    write!(out, "{name} {kind}").unwrap();
-                    for f in flints {
-                        let bits = [f.lb, f.ub].map(|x| (x as f64).to_bits());
-                        write!(out, " {:x} {:x}", bits[0], bits[1]).unwrap();
-                    }
-                    writeln!(out).unwrap();
+                let mut write = |name: &str, kind: &str, flints: &[Flint<$T>]| {
+                    writeln!(out, "{}", line(name, kind, flints)).unwrap();
                 };
                 let point = |x: $T| Flint { lb: x, ub: x };
                 let mut rng = Rng::new(3);
                 for f in UNARY {
                     for _ in 0..10_000 {
                         let x = point(number(&mut rng));
-                        line(f.0, "point", &[x, f.1(x)]);
+                        write(f.0, "point", &[x, f.1(x)]);
                     }
                     for i in 0..4_000 {
                         let x = if i % 4 == 0 { half_turn(&mut rng) } else { interval(&mut rng) };
-                        line(f.0, "range", &[x, f.1(x)]);
+                        write(f.0, "range", &[x, f.1(x)]);
                     }
                 }
                 for f in BINARY {
                     for _ in 0..10_000 {
                         let (x, y) = pair(f, &mut rng);
                         let (x, y) = (point(x), point(y));
-                        line(f.0, "point", &[x, y, f.1(x, y)]);
+                        write(f.0, "point", &[x, y, f.1(x, y)]);
                     }
                     for _ in 0..4_000 {
                         let (x, y) = random_box(f, &mut rng);
-                        line(f.0, "range", &[x, y, f.1(x, y)]);
+                        write(f.0, "range", &[x, y, f.1(x, y)]);
                     }
                 }
             }
@@ -662,7 +711,7 @@ fn full_every_f32() {
         });
         tallies.push((f.0.to_string(), tally));
     }
-    report(tallies);
+    report("every", "f32", tallies);
 }
 
 #[test]
