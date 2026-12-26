@@ -12,6 +12,7 @@ use crate::{Flint, FlintArray, FlintVec};
 mod arith;
 mod cmp;
 mod fmt;
+mod math;
 mod shape;
 mod view;
 
@@ -19,6 +20,8 @@ pub use cmp::Operand;
 pub use shape::{AxisIndex, MAX_DIMS, Shape};
 pub use view::{FlintNDView, FlintNDViewMut};
 
+use crate::math_lib::MathLib;
+use math::{binary_functions, unary_functions};
 use shape::Layout;
 
 /// An owned n-dimensional array of `N` flints, stored inline.
@@ -47,7 +50,7 @@ pub struct FlintNDVec<T> {
 }
 
 /// What all the n-dimensional types can do: say what their shape is, give their
-/// elements through a view, and compare them.
+/// elements through a view, compare them, and take elementary functions of them.
 pub trait FlintND<T: Copy> {
     /// A view of all the elements.
     fn view(&self) -> FlintNDView<'_, T>;
@@ -142,6 +145,13 @@ pub trait FlintND<T: Copy> {
     {
         cmp::compare(self.view(), other.into(), |a, b| a >= b)
     }
+
+    unary_functions! {
+        abs sqrt cbrt exp exp2 exp_m1 ln log2 log10 ln_1p sinh cosh tanh asinh acosh atanh
+        sin cos tan asin acos atan
+    }
+
+    binary_functions! { powf rpowf hypot rhypot log rlog atan2 ratan2 }
 }
 
 /// The shape, if it has exactly `size` elements.
