@@ -154,45 +154,110 @@ impl<T: MathLib> Flint<T> {
 
     /// General power `self ^ exp`.
     ///
-    /// If `self` has negative values, `exp` must be a single integer; any other
-    /// exponent gives NaN. A negative odd power of an interval that has negative
-    /// values and contains zero is `[-inf, inf]`.
+    /// The result is the interval around all the powers that exist: those of
+    /// positive numbers, of zero to a power from 0 up (`0^0` is 1), and of
+    /// negative numbers to an integer. So for negative numbers, only the integers
+    /// inside `exp` count: -2 to the power `[1.9, 2.1]` is 4, and to the power
+    /// `[2, 3]` it is `[-8, 4]`. If there are none, the result is NaN.
+    ///
+    /// Exactly 0 to a negative power is `[-inf, inf]` if `exp` contains a negative
+    /// odd integer, like `1/0`, and otherwise too large for a float.
     pub fn powf<R: Into<Flint<T>>>(&self, exp: R) -> Flint<T> {
         let (x, e) = (self.normalized(), exp.into().normalized());
         if x.is_nan() || e.is_nan() {
             return Self::nan();
         }
-        if x.lb >= T::zero() {
-            return x.power_corners(e);
+        if x.lb < T::zero() {
+            return x.power_below_zero(e);
         }
-        if e.lb != e.ub || e.lb.fract() != T::zero() {
-            return Self::nan();
+        if x.ub == T::zero() {
+            return Self::power_of_zero(e);
         }
-        let two = T::one() + T::one();
-        if e.lb % two == T::zero() {
-            // an even power
-            let y = x.magnitude().power_corners(e);
-            let has_zero = x.ub >= T::zero() && e.lb > T::zero();
-            Flint { lb: if has_zero { T::zero() } else { y.lb }, ub: y.ub }
-        } else if e.lb > T::zero() {
-            let power = |x: T| x.abs().powf_near(e.lb).copysign(x);
-            Self::outward(power(x.lb), power(x.ub))
-        } else if x.ub >= T::zero() {
-            Self::everything()
+        x.power_corners(e)
+    }
+
+    /// `0 ^ e`, which is exact for positive exponents.
+    fn power_of_zero(e: Self) -> Self {
+        if e.odd_integers().is_some_and(|n| n.lb < T::zero()) {
+            return Self::everything();
+        }
+        // it is infinite below 0, 1 at 0, and 0 above
+        let bounds = |y: T| {
+            if y < T::zero() {
+                Flint { lb: T::max_value(), ub: T::infinity() }
+            } else if y == T::zero() {
+                Self::outward(T::one(), T::one())
+            } else {
+                Flint { lb: T::zero(), ub: T::zero() }
+            }
+        };
+        Flint { lb: bounds(e.ub).lb, ub: bounds(e.lb).ub }
+    }
+
+    /// `self ^ e`, where `self` has negative values.
+    fn power_below_zero(&self, e: Self) -> Self {
+        // the numbers from 0 up; `0^0` is with the even integers
+        let above = if self.ub > T::zero() {
+            Some(Flint { lb: T::zero(), ub: self.ub }.power_corners(e))
+        } else if self.ub == T::zero() && e.ub > T::zero() {
+            Some(Flint { lb: T::zero(), ub: T::zero() })
         } else {
-            // a negative odd power decreases on each side of zero
-            -(-x).power_corners(e)
-        }
+            None
+        };
+        // The negative numbers, by their size. If that starts at 0, it stands for
+        // the numbers close to 0.
+        let size = Flint { lb: (-self.ub).max(T::zero()), ub: -self.lb };
+        let even = e.even_integers().map(|n| size.power_corners(n));
+        let odd = e.odd_integers().map(|n| -size.power_corners(n));
+        let parts = [above, even, odd].into_iter().flatten();
+        let all = parts.reduce(|a, b| Flint { lb: a.lb.min(b.lb), ub: a.ub.max(b.ub) });
+        all.unwrap_or_else(|| {
+            // Nothing exists. Only a negative power of 0 has a limit.
+            if self.ub == T::zero() { Self::power_of_zero(e) } else { Self::nan() }
+        })
     }
 
     /// `self ^ e`, where `self` is nowhere negative. The power is monotonic in
     /// each argument, so its extremes are at the corners.
     fn power_corners(&self, e: Self) -> Self {
         let p00 = self.lb.powf_near(e.lb);
-        let p01 = self.lb.powf_near(e.ub);
         let p10 = self.ub.powf_near(e.lb);
-        let p11 = self.ub.powf_near(e.ub);
-        Self::outward(fmin4(p00, p01, p10, p11), fmax4(p00, p01, p10, p11))
+        let y = if e.lb == e.ub {
+            Self::outward(p00.min(p10), p00.max(p10))
+        } else {
+            let p01 = self.lb.powf_near(e.ub);
+            let p11 = self.ub.powf_near(e.ub);
+            Self::outward(fmin4(p00, p01, p10, p11), fmax4(p00, p01, p10, p11))
+        };
+        // no power is negative
+        Flint { lb: y.lb.max(T::zero()), ub: y.ub }
+    }
+
+    /// The first and the last even integer in the interval.
+    fn even_integers(&self) -> Option<Self> {
+        self.integers(|n| n % (T::one() + T::one()) == T::zero())
+    }
+
+    /// The first and the last odd integer in the interval.
+    fn odd_integers(&self) -> Option<Self> {
+        self.integers(|n| (n % (T::one() + T::one())).abs() == T::one())
+    }
+
+    /// The first and the last integer in the interval that is `wanted`, where
+    /// every other integer is.
+    ///
+    /// From 2/epsilon on, every float is an even integer. The odd ones between them
+    /// are no floats, and neither is anything that an infinite bound stands for. The
+    /// bound of the interval then takes their place, which is at most 1 outside.
+    fn integers(&self, wanted: impl Fn(T) -> bool) -> Option<Self> {
+        let (first, last) = (self.lb.ceil(), self.ub.floor());
+        if first == last {
+            return wanted(first).then_some(Flint { lb: first, ub: last });
+        }
+        let one = T::one();
+        let next = if !wanted(first) && (first + one) - first == one { first + one } else { first };
+        let previous = if !wanted(last) && last - (last - one) == one { last - one } else { last };
+        (next <= previous).then_some(Flint { lb: next, ub: previous })
     }
 
     /// `sqrt(self² + other²)`. Handles sign correctly for all quadrants.
@@ -1074,10 +1139,10 @@ mod test {
         assert!(is_about(flint(-2.0, -1.0).powf(-1), -1.0, -0.5));
         assert!(is_about(flint(-2.0, -1.0).powf(0), 1.0, 1.0));
         assert!(is_everything(flint(-1.0, 1.0).powf(-1)));
-        assert!(is_everything(flint(-1.0, 0.0).powf(-3)));
+        assert!(is_about(flint(-1.0, 0.0).powf(-3), f64::NEG_INFINITY, -1.0));
         assert!(is_about(flint(-2.0, 1.0).powf(-2), 0.25, f64::INFINITY));
-        // the bounds of the exponent are integers, but not all values in it
-        assert!(flint(-2.0, -1.0).powf(flint(1.0, 3.0)).is_nan());
+        // only the integers in the exponent count: 1, 2 and 3
+        assert!(is_about(flint(-2.0, -1.0).powf(flint(1.0, 3.0)), -8.0, 4.0));
         assert!(is_about(flint(0.0, 1.0).powf(-1), 1.0, f64::INFINITY));
     }
 
