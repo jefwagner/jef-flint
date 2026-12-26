@@ -106,21 +106,52 @@ def power(x, y):
     return mp.exp(y * mp.log(x))
 
 
-def powf(a, b, c, d):
-    def corners(a, b):
-        values = [power(x, y) for x in (a, b) for y in (c, d)]
-        return min(values), max(values)
+def integers(c, d):
+    """The integers in [c, d] that matter: the two at each end.
 
-    if a >= 0:
-        return corners(a, b)
-    if c != d or c != mp.floor(c):
-        return None
-    if c % 2 == 0:
-        return corners(*magnitude(a, b))
-    if c < 0 and b >= 0:
+    Each is a pair of the number and its parity. Infinity stands for large integers of
+    both kinds.
+    """
+    found = []
+    if c > -INF and d < INF:
+        first, last = int(mp.ceil(c)), int(mp.floor(d))
+        found = [n for n in (first, first + 1, last - 1, last) if first <= n <= last]
+    elif d == INF and c > -INF:
+        first = int(mp.ceil(c))
+        found = [first, first + 1]
+    elif d < INF:
+        last = int(mp.floor(d))
+        found = [last - 1, last]
+    pairs = [(mp.mpf(n), n % 2) for n in found]
+    for end in (c, d):
+        if abs(end) == INF:
+            pairs += [(end, 0), (end, 1)]
+    return pairs
+
+
+def has_negative_odd(c, d):
+    """Whether [c, d] contains -1, -3, ..."""
+    if c == -INF:
+        return True
+    return any(n < 0 and parity == 1 for n, parity in integers(c, min(d, mp.mpf(0))))
+
+
+def powf(a, b, c, d):
+    """The range of x**y over all the pairs for which it exists."""
+    if a == b == 0 and c < 0 and has_negative_odd(c, d):
         return EVERYTHING
-    values = [mp.sign(x) * power(abs(x), c) for x in (a, b)]
-    return min(values), max(values)
+    values = []
+    if b > 0 or a == b == 0:
+        values += [power(x, y) for x in (max(a, mp.mpf(0)), b) for y in (c, d)]
+    elif b == 0 and d > 0:
+        values.append(mp.mpf(0))
+    if a < 0:
+        # the negative numbers, those next to 0 included
+        for size in (-a, max(-b, mp.mpf(0))):
+            values += [(-1) ** parity * power(size, n) for n, parity in integers(c, d)]
+    if not values and b == 0:
+        values = [INF]
+    return (min(values), max(values)) if values else None
 
 
 def hypot(a, b, c, d):
@@ -244,6 +275,10 @@ def check(line, kind):
         verdict = "wide" if width > 2 and not (doubtful and (lb, ub) == (-math.inf, math.inf)) else "good"
         if name == "log":
             return name, form, "good", width, shown
+        # an odd exponent that is no float can be off by 1, which makes it wider
+        a, _, c, d = inputs if name == "powf" else (0, 0, 0, 0)
+        if a < 0 and c < d and max(abs(c), abs(d)) >= 2 / float(np.finfo(kind).eps):
+            verdict = "good"
     error = None
     if form == "point" and np.isfinite(lb) and np.isfinite(ub) and float(np.finfo(kind).tiny) < abs(lo) < largest:
         # what the library returned lies one step inside the bounds

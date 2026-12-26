@@ -18,45 +18,68 @@ What changed is in `math.rs` and `math_lib.rs`:
   7 ULP, and within 3 for half the points. `log(1, base)` is an interval around
   0, at most about 1e-38 wide on each side for f32.
 - **NaN** comes only from a NaN bound or from an input entirely outside the
-  domain. An input partly outside gives the range over the part inside. Two
-  exceptions give NaN: a base of `log` with a bound at or below 0, and negative
-  numbers to a power that isn't a single integer.
+  domain. An input partly outside gives the range over the part inside. One
+  exception gives NaN: a base of `log` with a bound at or below 0.
 - **An infinite bound** stands for numbers too large for a float, as in decision
   12. So `sin` of `[1, inf]` is `[-1, 1]`, and the logarithm of `[inf, inf]`
   starts at 709 and not at infinity.
 - **`[-inf, inf]`** is the answer of `tan` across a pole, of `log` if the base
-  contains 1 or for inf/inf, and of a negative odd power of an interval that has
-  negative numbers and contains 0.
+  contains 1 or for inf/inf, and of a negative odd power of exactly 0 or of
+  an interval with numbers on both sides of 0. See "Powers" below.
 - **`atan2` across the cut** at ±π gives one interval that runs past π. Its
   angles are right modulo 2π. Reaching the cut from below is enough: `y =
   [-1, 0]` with `x = [-2, -1]` gives `[π, 5π/4]`.
 
-## Still open: `**` at the edge of its domain
+## Powers
 
-These two follow from the rules above, and are not what a user expects:
+**The rule** (decision 15): cut base and exponent together to the pairs for which
+`x^y` is a real number, and give the interval around their results. These pairs are:
 
-- `flint(-2) ** 2.0` is NaN: the float 2.0 becomes an interval around 2, which is
-  no longer a whole number. `flint(-2) ** 2` is about 4.
-- `flint(0.0) ** 0.5` is NaN: the float 0.0 becomes an interval that reaches just
-  below zero, where fractional powers don't exist. `flint(0.0).sqrt()` is about 0.
+- `x > 0`, with any `y`
+- `x = 0`, with `y >= 0`, where `0^0` is 1 as in Python
+- `x < 0`, with an integer `y`
 
-jef leans towards yes on both of these, but has not decided (2026-12-26):
+Without any such pair the result is NaN.
 
-- Count a whole-number float exponent as exact, only when it is an exponent.
-- Use only the part of the base from 0 up for fractional powers, as `sqrt` does.
+| Base | Exponent | Result |
+|---|---|---|
+| -2 | the float 2.0 | 4 |
+| -2 | `[2, 3]` | `[-8, 4]` |
+| -2 | 0.5 | NaN |
+| `[-1, 4]` | 0.5 | `[0, 2]`, like `sqrt` |
+| `[0, 4]` | -1 | `[1/4, inf]` |
+| `[-2, 0]` | -1 | `[-inf, -1/2]` |
 
-They get a run of their own, which should look from two sides: what someone who
-comes from real analysis expects of these functions, and the present rule that an
-interval across the edge of a function's domain is cut to the part inside.
+**Why:**
 
-Related cases, seen on 2026-12-26 and also undecided:
+- **It is the rule of the other functions,** applied to two arguments. If the true
+  `x^y` exists, it is in the result.
+- **Whole-number floats need no special case.** An interval around 2 has 2 as its
+  only integer. That also works for a computed exponent, such as `flint(0.1) * 30`.
+- **The price** is a wide answer for a wide exponent, where it was NaN before.
 
-- `flint(0) ** 0.5` is `[-5e-324, 5e-324]`. It holds the exact answer, but it reaches
-  below zero, so `(flint(0) ** 0.5) ** 0.5` is NaN.
-- `[-1, 4] ** 0.5` and `flint(0.0) ** flint(0.0)` are NaN too.
-- `flint(0) ** -1` is `[1.8e308, inf]`, but `1 / flint(0)` is `[-inf, inf]`.
-- `log(2, 0.0)` is NaN, because the base reaches just below zero. Bases are not cut
-  to the part above zero.
+**0 to a negative power** doesn't exist, but has limits:
+
+- **A base of exactly 0** gives `[-inf, inf]` if the exponent contains -1, -3 or
+  another negative odd integer. 1/x goes to both infinities around 0, and an exact 0
+  doesn't say from which side it came. So `flint(0) ** -1` is the same as
+  `1 / flint(0)`. Other negative exponents give `[1.8e308, inf]`.
+- **A base that only ends at 0** has numbers on one side, so it gives one infinity.
+  This makes `[0, 4] ** -1` narrower than `[0, 0] ** -1`, although it is the wider
+  base, and narrower than `1 / [0, 4]`, which is `[-inf, inf]` by decision 13.
+- **`[-2, 0] ** -0.5`** has no valid pair. It is taken as exactly 0.
+
+**The sign is kept:** no bound is rounded across 0, as `sqrt` does it, and `0^y` is
+exactly 0 for `y > 0`. Otherwise a second power could be NaN.
+
+**One exception to the width of 2 ULP:** an odd integer from 2**53 on (2**24 for f32)
+is not a float. If the exponent ends next to one and the base is negative, a bound is
+wider by up to a factor `|x|`. Such a base is close to -1, or the result is 0 or infinite anyway.
+
+## Still open
+
+- `log(2, 0.0)` is NaN, because the base reaches just below zero. Bases of `log` are
+  not cut to the part above zero.
 
 ## Logic errors that were fixed
 
@@ -140,6 +163,11 @@ or were too wide.
 - **Processors without FMA** use other code in `pxfm`, with a few other results in
   the last bit. The hardest cases passed there too, in a copy of the crate with
   the detection switched off.
+
+The survey of 2026-12-26 for the new rule of powers was a full one again, with 0
+misses. It checked `powf` for 1 million boxes more closely than before: an exponent
+is also tried at the integers in it, and NaN is no longer skipped. A normal test also
+compares 100,000 powers of each float type with the definition of the rule.
 
 What this does not show:
 

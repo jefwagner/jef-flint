@@ -334,8 +334,11 @@ macro_rules! survey {
                 }
                 let flints = (Flint { lb: x, ub: x }, Flint { lb: y, ub: y });
                 let (r, z) = (f.2(x, y), f.1(flints.0, flints.1));
-                // powers of negative numbers have rules of their own, and the
-                // reference for `log` is itself rounded more than once
+                if f.0 == "powf" && x == 0.0 && y < 0.0 && y % 2.0 == -1.0 {
+                    // like 1/0; the reference takes 0 as coming from above
+                    return tally.add(!is_everything(z), false, || format!("0, {y:e}: gave {z:?}"));
+                }
+                // the reference for `log` is itself rounded more than once
                 if r.is_nan() || f.0 == "log" {
                     let missed = if r.is_nan() { !z.is_nan() } else { !(z.lb <= r && r <= z.ub) };
                     let missed = missed && !is_everything(z);
@@ -353,15 +356,24 @@ macro_rules! survey {
             /// Only containment: how tight a box is, `check.py` checks.
             fn check_box(f: &Binary, x: Flint<$T>, y: Flint<$T>, rng: &mut Rng, tally: &mut Tally) {
                 let z = f.1(x, y);
-                let (xs, ys) = (inside(x, rng), inside(y, rng));
-                if z.is_nan() && (f.0 == "powf" && x.lb < 0.0 || f.0 == "log" && y.lb <= 0.0) {
+                let (xs, mut ys) = (inside(x, rng), inside(y, rng));
+                if f.0 == "powf" {
+                    // the only exponents that negative numbers have
+                    let integers = ys.iter().flat_map(|q| [q.floor(), q.floor() + 1.0]);
+                    let integers: Vec<_> = integers.filter(|&n| y.lb <= n && n <= y.ub).collect();
+                    ys.extend(integers);
+                }
+                if z.is_nan() && f.0 == "log" && y.lb <= 0.0 {
                     return tally.add(false, false, String::new);
                 }
                 for &p in &xs {
                     for &q in &ys {
                         let r = f.2(p, q);
                         let is_origin = f.0 == "atan2" && p == 0.0 && q == 0.0;
-                        if r.is_nan() || is_origin {
+                        // 0 has no negative powers, only limits, and from below
+                        // those are of the negative numbers next to it
+                        let is_pole = f.0 == "powf" && p == 0.0 && q < 0.0 && x.lb < 0.0 && x.ub == 0.0;
+                        if r.is_nan() || is_origin || is_pole {
                             continue;
                         }
                         // angles are right modulo 2π, which is rounded here
@@ -425,11 +437,20 @@ macro_rules! survey {
 
             fn random_box(f: &Binary, rng: &mut Rng) -> (Flint<$T>, Flint<$T>) {
                 let (x, y) = (interval(rng), interval(rng));
-                if f.0 == "powf" && rng.below(2) == 0 {
-                    let n = rng.within(6.0).round() as $T;
-                    return (x, Flint { lb: n, ub: n });
+                if f.0 != "powf" {
+                    return (x, y);
                 }
-                (x, y)
+                let n = rng.within(6.0).round() as $T;
+                match rng.below(6) {
+                    0 | 1 => (x, Flint { lb: n, ub: n }),
+                    // what an integer becomes as a float
+                    2 => (x, Flint { lb: n.next_down(), ub: n.next_up() }),
+                    3 => {
+                        let widths = (rng.unit() * 3.0, rng.unit() * 3.0);
+                        (x, Flint { lb: n - widths.0 as $T, ub: n + widths.1 as $T })
+                    }
+                    _ => (x, y),
+                }
             }
 
             /// Every function, `scale` times the size of the normal tests.
@@ -453,6 +474,242 @@ macro_rules! survey {
             #[test]
             fn test_sample() {
                 all("sample", 1, |check, count| check(1, count));
+            }
+
+            // ---- Powers ----
+
+            /// The range of `x ^ y` by its definition: all pairs that exist, one
+            /// integer after the other. `None` if there are none.
+            ///
+            /// Each argument is monotonic between 0, 1 and the ends of the
+            /// intervals, so those are enough.
+            fn power_range(x: Flint<$T>, y: Flint<$T>) -> Option<($T, $T)> {
+                // -0 counts as 0
+                let x = Flint { lb: x.lb + 0.0, ub: x.ub + 0.0 };
+                // a result too small for a float isn't 0, and keeps its sign
+                let pow = |p: $T, q: $T| match BINARY[0].2(p, q) {
+                    r if r == 0.0 && p != 0.0 => $T::from_bits(1).copysign(r),
+                    r => r,
+                };
+                let ends = |x: Flint<$T>| [x.lb, x.ub, 0.0, 1.0].into_iter().filter(move |&p| x.lb <= p && p <= x.ub);
+                let integers = || {
+                    let first = y.lb.ceil() as i64;
+                    (first..=y.ub.floor() as i64).map(|n| n as $T)
+                };
+                let mut values = Vec::new();
+                for p in ends(x).filter(|&p| p >= 0.0) {
+                    // 0 to a negative power is a limit, if there are numbers above 0
+                    let exists = |q: &$T| p > 0.0 || *q >= 0.0 || x.ub > 0.0;
+                    values.extend(ends(y).filter(exists).map(|q| pow(p, q)));
+                }
+                for n in integers().filter(|_| x.lb < 0.0) {
+                    values.push(pow(x.lb, n));
+                    // the numbers just below 0, which gives a limit too
+                    let sign = if n % 2.0 == 0.0 { 1.0 } else { -1.0 };
+                    values.push(if x.ub < 0.0 { pow(x.ub, n) } else { sign * pow(0.0, n) });
+                }
+                let is_zero = x.lb == 0.0 && x.ub == 0.0;
+                if is_zero && y.lb < 0.0 {
+                    let has_odd = integers().any(|n| n < 0.0 && n % 2.0 != 0.0);
+                    values.push(if has_odd { $T::NEG_INFINITY } else { $T::INFINITY });
+                    values.push($T::INFINITY);
+                } else if values.is_empty() && x.ub == 0.0 {
+                    values.push($T::INFINITY);
+                }
+                hull(values.into_iter())
+            }
+
+            /// Whether no bound was rounded across 0.
+            fn keeps_sign(z: Flint<$T>, lo: $T, hi: $T) -> bool {
+                (lo < 0.0 || z.lb >= 0.0) && (hi > 0.0 || z.ub <= 0.0)
+            }
+
+            /// A base and an exponent of every kind, not too large to go through
+            /// all the integers.
+            fn power_arguments(rng: &mut Rng) -> (Flint<$T>, Flint<$T>) {
+                let sorted = |a: $T, b: $T| Flint { lb: a.min(b), ub: a.max(b) };
+                let end = |rng: &mut Rng| match rng.below(5) {
+                    0 => 0.0,
+                    1 => rng.within(5.0).round() as $T,
+                    2 => rng.within(1.5) as $T,
+                    3 => (rng.within(30.0).exp2() * rng.within(1.0).signum()) as $T,
+                    _ => rng.within(5.0) as $T,
+                };
+                let x = match (end(rng), rng.below(4)) {
+                    (a, 0) => sorted(a, a),
+                    (a, _) => sorted(a, end(rng)),
+                };
+                let y = match rng.below(5) {
+                    0 => random_box(&BINARY[0], rng).1,
+                    1 => sorted(0.0, rng.within(4.0) as $T),
+                    2 => {
+                        let n = rng.within(9.0).round() as $T;
+                        sorted(n, n + rng.below(4) as $T)
+                    }
+                    3 => {
+                        let q = rng.within(9.0) as $T;
+                        sorted(q.next_down(), q.next_up())
+                    }
+                    _ => sorted(rng.within(9.0) as $T, rng.within(9.0) as $T),
+                };
+                if y.lb.abs().max(y.ub.abs()) > 40.0 { (x, sorted(-1.0, 0.5)) } else { (x, y) }
+            }
+
+            #[test]
+            fn test_powers_follow_their_definition() {
+                assert_eq!(BINARY[0].0, "powf");
+                let (mut rng, mut kinds) = (Rng::new(11), [0; 3]);
+                for _ in 0..100_000 {
+                    let (x, y) = power_arguments(&mut rng);
+                    let z = x.powf(y);
+                    let Some((lo, hi)) = power_range(x, y) else {
+                        assert!(z.is_nan(), "{x:?} ^ {y:?} gave {z:?}, should be NaN");
+                        kinds[0] += 1;
+                        continue;
+                    };
+                    kinds[1 + (x.lb >= 0.0) as usize] += 1;
+                    let text = || format!("{x:?} ^ {y:?} gave {z:?}, about [{lo:e}, {hi:e}]");
+                    assert!(!missed(z, lo, hi) && !wide(z, lo, hi), "{}", text());
+                    assert!(keeps_sign(z, lo, hi), "{}", text());
+                }
+                assert!(kinds.iter().all(|&n| n > 4_000), "{kinds:?}");
+            }
+
+            #[test]
+            fn test_powers_of_narrower_intervals_are_narrower() {
+                let mut rng = Rng::new(12);
+                let part = |x: Flint<$T>, rng: &mut Rng| {
+                    let mut end = |end: $T| match rng.below(3) {
+                        0 => end,
+                        1 if x.lb <= 0.0 && x.ub >= 0.0 => 0.0,
+                        _ => (x.lb + (x.ub - x.lb) * rng.unit() as $T).clamp(x.lb, x.ub),
+                    };
+                    let (a, b) = (end(x.lb), end(x.ub));
+                    Flint { lb: a.min(b), ub: a.max(b) }
+                };
+                let mut checked = 0;
+                for _ in 0..100_000 {
+                    let (x, y) = power_arguments(&mut rng);
+                    let (p, q) = (part(x, &mut rng), part(y, &mut rng));
+                    let (all, some) = (x.powf(y), p.powf(q));
+                    // bases that are taken as exactly 0 get a wider answer
+                    let has_integer = q.lb.ceil() <= q.ub;
+                    let is_zero = p.ub == 0.0 && q.lb < 0.0 && (p.lb == 0.0 || (q.ub < 0.0 && !has_integer));
+                    if some.is_nan() || is_zero {
+                        continue;
+                    }
+                    checked += 1;
+                    let is_inside = all.lb <= some.lb && some.ub <= all.ub;
+                    assert!(is_inside, "{x:?} ^ {y:?} = {all:?}, but {p:?} ^ {q:?} = {some:?}");
+                }
+                assert!(checked > 50_000);
+            }
+
+            #[test]
+            fn test_powers_agree_with_other_operations() {
+                let mut rng = Rng::new(13);
+                for i in 0..20_000 {
+                    let x = if i % 2 == 0 { interval(&mut rng) } else { power_arguments(&mut rng).0 };
+                    let one = Flint::<$T>::from(1);
+                    let float = |e: $T| Flint::<$T>::from(e);
+                    let pairs = [
+                        (x.powf(float(0.5)), x.sqrt()),
+                        (x.powf(float(1.0)), x),
+                        (x.powf(float(2.0)), x * x),
+                        (x.powf(float(-1.0)), one / x),
+                        (x.powf(-1), one / x),
+                    ];
+                    for (a, b) in pairs {
+                        assert!(a == b || (a.is_nan() && b.is_nan()), "{x:?}: {a:?}, {b:?}");
+                    }
+                }
+            }
+
+            /// From 2/epsilon on, a float can't be odd, but an interval between two
+            /// of them holds odd numbers.
+            #[test]
+            fn test_powers_with_large_exponents() {
+                let limit = 2.0 / $T::EPSILON;
+                let bounds = |x: $T, lb: $T, ub: $T| {
+                    let y = Flint { lb: x, ub: x }.powf(Flint { lb, ub });
+                    (y.lb, y.ub)
+                };
+                let is_near = |a: $T, b: $T| (a - b).abs() <= 4.0 * $T::EPSILON * b.abs();
+                let x = -1.0 - $T::EPSILON;
+                // x^limit is e^2
+                let e2 = (std::f64::consts::E * std::f64::consts::E) as $T;
+                for n in [limit, limit + 2.0] {
+                    let (lb, ub) = bounds(x, n, n);
+                    assert!(is_near(lb, e2) && is_near(ub, e2), "an even exponent");
+                }
+                let (lb, ub) = bounds(x, limit - 1.0, limit - 1.0);
+                assert!(is_near(lb, -e2) && is_near(ub, -e2), "an odd exponent");
+                for (first, last) in [(limit, limit + 2.0), (limit - 1.0, limit), (limit - 2.0, limit - 1.0)] {
+                    let (lb, ub) = bounds(x, first, last);
+                    assert!(is_near(lb, -e2) && is_near(ub, e2), "both kinds");
+                    let (lb, ub) = bounds(x, -last, -first);
+                    assert!(is_near(lb, -1.0 / e2) && is_near(ub, 1.0 / e2), "both kinds, negative");
+                }
+                // infinity stands for any large number, even or odd
+                let (max, inf) = ($T::MAX, $T::INFINITY);
+                assert_eq!(bounds(-2.0, max, inf), (-inf, inf));
+                assert_eq!(bounds(-2.0, inf, inf), (-inf, inf));
+                assert_eq!(bounds(-2.0, max, max), (max, inf));
+                let (lb, ub) = bounds(-0.5, max, inf);
+                assert!(lb < 0.0 && ub > 0.0 && is_near(1.0 + ub, 1.0) && is_near(1.0 - lb, 1.0));
+                assert_eq!(bounds(-2.0, -inf, inf), (-inf, inf));
+                assert_eq!(bounds(0.0, -inf, -max), (-inf, inf));
+            }
+
+            /// The table in `notes/goal-2026-12-26-power-domain.md`.
+            #[test]
+            fn test_powers_at_the_edge_of_the_domain() {
+                let inf = $T::INFINITY;
+                let max = $T::MAX;
+                let flint = |(lb, ub): ($T, $T)| Flint { lb, ub };
+                // a float as an exponent is an interval, an int is exact
+                let float = |e: $T| (e.next_down(), e.next_up());
+                let int = |e: $T| (e, e);
+                let third = float(1.0 / 3.0);
+                let cases = [
+                    ((-3.0, -2.0), float(2.0), Some((4.0, 9.0))),
+                    ((-3.0, -2.0), float(3.0), Some((-27.0, -8.0))),
+                    ((-2.0, -2.0), (2.0, 3.0), Some((-8.0, 4.0))),
+                    ((-2.0, -1.0), (1.0, 3.0), Some((-8.0, 4.0))),
+                    ((-3.0, -2.0), (0.0, 1.0), Some((-3.0, 1.0))),
+                    ((-3.0, -2.0), float(0.5), None),
+                    ((-3.0, -2.0), third, None),
+                    ((-1.0, 4.0), float(0.5), Some((0.0, 2.0))),
+                    ((-1.0, 4.0), float(1.0), Some((-1.0, 4.0))),
+                    ((-1.0, 4.0), float(2.0), Some((0.0, 16.0))),
+                    ((-1.0, 4.0), int(-1.0), Some((-inf, inf))),
+                    ((-1.0, 4.0), float(-1.0), Some((-inf, inf))),
+                    ((0.0, 4.0), int(-1.0), Some((0.25, inf))),
+                    ((0.0, 4.0), float(-1.0), Some((0.25, inf))),
+                    ((-2.0, 0.0), int(-1.0), Some((-inf, -0.5))),
+                    ((-2.0, 0.0), float(-1.0), Some((-inf, -0.5))),
+                    ((-2.0, 0.0), float(0.5), Some((0.0, 0.0))),
+                    ((-2.0, 0.0), float(-0.5), Some((max, inf))),
+                    ((0.0, 0.0), int(-1.0), Some((-inf, inf))),
+                    ((0.0, 0.0), float(-1.0), Some((-inf, inf))),
+                    ((0.0, 0.0), int(-3.0), Some((-inf, inf))),
+                    ((0.0, 0.0), (-1.0, 1.0), Some((-inf, inf))),
+                    ((0.0, 0.0), int(-2.0), Some((max, inf))),
+                    ((0.0, 0.0), float(-0.5), Some((max, inf))),
+                    ((0.0, 0.0), int(0.0), Some((1.0, 1.0))),
+                    ((0.0, 0.0), float(0.5), Some((0.0, 0.0))),
+                ];
+                for (x, e, expected) in cases {
+                    let z = flint(x).powf(flint(e));
+                    let Some((lo, hi)) = expected else {
+                        assert!(z.is_nan(), "{x:?} ^ {e:?} gave {z:?}");
+                        continue;
+                    };
+                    // the range is a little wider if the exponent is
+                    let steps = (position(lo) - position(z.lb), position(z.ub) - position(hi));
+                    let is_right = (0..=10).contains(&steps.0) && (0..=10).contains(&steps.1);
+                    assert!(is_right && keeps_sign(z, lo, hi), "{x:?} ^ {e:?} gave {z:?}");
+                }
             }
 
             #[test]

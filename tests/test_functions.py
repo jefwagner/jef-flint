@@ -327,6 +327,31 @@ def test_integer_powers():
     assert (a == np.array([1, 4, 9])).all()
 
 
+@pytest.mark.parametrize(
+    "base, exponent, result",
+    [
+        (flint(-2), 2.0, 4),
+        (flint(0.0), 0.5, 0),
+        (flint(-2), flint(0.1) * 30, -8),
+    ],
+)
+def test_powers_at_the_edge_of_the_domain(base, exponent, result):
+    assert (base**exponent == result) is True
+    a = flint_array.from_list([base, base])
+    assert (a**exponent == result).tolist() == [True, True]
+    exponents = flint_array.from_list([exponent, exponent])
+    assert (base**exponents == result).tolist() == [True, True]
+    assert (a**exponents == result).tolist() == [True, True]
+
+
+def test_powers_of_zero_and_impossible_powers():
+    zero = flint(0)
+    assert bits(zero**-1) == bits(1 / zero) == bits(zero**-1.0)
+    assert (zero**0.5).lb == 0
+    for exponent in (0.5, 1 / 3):
+        assert math.isnan((flint(-8) ** exponent).lb)
+
+
 def test_power_errors():
     a = flint_array.from_list([1, 2])
     for x in (flint(2), a):
