@@ -1,0 +1,444 @@
+//! `jef_flint.flint_array`, the core's `FlintNDVec<f64>` as a Python type.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use jef_flint::{AxisIndex, FlintND, FlintNDVec};
+use pyo3::basic::CompareOp;
+use pyo3::exceptions::{PyIndexError, PyOverflowError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyEllipsis, PySlice, PyTuple};
+
+use crate::operand::{Arithmetic, Operand, binary, compare};
+use crate::{export, numpy};
+
+/// Arrays with more elements than this print only their shape.
+const MAX_PRINTED: usize = 100;
+
+/// An n-dimensional array of rounded floating-point intervals.
+///
+/// Make one with `flint_array.from_numpy(x)`, which puts an interval around
+/// each number, or with `flint_array.from_bounds(lb, ub)`.
+///
+/// Arithmetic and comparison are elementwise, for an array of the same shape or
+/// a single number; there is no broadcasting. Slices are copies: assigning to
+/// one does not change the array it came from.
+#[pyclass(name = "flint_array", module = "jef_flint", frozen)]
+// Every write goes through `Arc::make_mut`, so whoever else holds the `Arc`,
+// such as an exported numpy array, never sees a change. The lock is never held
+// while Python code can run, so it can't block another thread for long.
+pub struct PyFlintArray(Mutex<Arc<FlintNDVec<f64>>>);
+
+impl PyFlintArray {
+    pub fn new(data: Arc<FlintNDVec<f64>>) -> Self {
+        PyFlintArray(Mutex::new(data))
+    }
+
+    fn from_core(array: FlintNDVec<f64>) -> Self {
+        Self::new(Arc::new(array))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Arc<FlintNDVec<f64>>> {
+        // a panic can't leave the data half written in a way that matters
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The data as it is now. Later writes don't change it.
+    pub fn data(&self) -> Arc<FlintNDVec<f64>> {
+        self.lock().clone()
+    }
+
+    fn operand(&self) -> Operand {
+        Operand::Array(self.data())
+    }
+}
+
+/// What a Python index selects.
+struct Index {
+    axes: Vec<AxisIndex>,
+    /// Whether it is one integer for each axis, and so selects a flint.
+    is_element: bool,
+}
+
+impl Index {
+    fn new(key: &Bound<'_, PyAny>, shape: &[usize]) -> PyResult<Self> {
+        let items: Vec<Bound<'_, PyAny>> = match key.cast::<PyTuple>() {
+            Ok(items) => items.iter().collect(),
+            Err(_) => vec![key.clone()],
+        };
+        let ellipses = items.iter().filter(|i| i.is_instance_of::<PyEllipsis>());
+        let ellipses = ellipses.count();
+        if ellipses > 1 {
+            return Err(PyIndexError::new_err("an index can have only one '...'"));
+        }
+        let indexed = items.len() - ellipses;
+        if indexed > shape.len() {
+            return Err(PyIndexError::new_err(format!(
+                "too many indices: the array has {} dimensions, but {indexed} were indexed",
+                shape.len()
+            )));
+        }
+
+        let mut axes = Vec::with_capacity(shape.len());
+        for item in &items {
+            if item.is_instance_of::<PyEllipsis>() {
+                axes.resize(axes.len() + shape.len() - indexed, AxisIndex::All);
+            } else {
+                let axis = axes.len();
+                axes.push(axis_index(item, axis, shape[axis])?);
+            }
+        }
+        let is_element = ellipses == 0
+            && axes.len() == shape.len()
+            && axes.iter().all(|a| matches!(a, AxisIndex::At(_)));
+        Ok(Index { axes, is_element })
+    }
+}
+
+/// What an integer or slice takes from one axis, of length `dim`.
+fn axis_index(item: &Bound<'_, PyAny>, axis: usize, dim: usize) -> PyResult<AxisIndex> {
+    if let Ok(slice) = item.cast::<PySlice>() {
+        let indices = slice.indices(dim as isize)?;
+        let len = indices.slicelength;
+        return Ok(AxisIndex::Slice {
+            // Python can put the start of an empty slice outside the axis
+            start: if len == 0 { 0 } else { indices.start as usize },
+            step: indices.step,
+            len,
+        });
+    }
+    // bools and arrays of one integer would otherwise pass for integers
+    let is_integer = !item.is_instance_of::<PyBool>()
+        && !numpy::is_numpy_bool(item)?
+        && !numpy::is_ndarray(item)?
+        && item.hasattr("__index__")?;
+    if !is_integer {
+        return Err(PyIndexError::new_err(format!(
+            "an index must be made of integers, slices and '...', not '{}'",
+            item.get_type().name()?
+        )));
+    }
+    let outside = || {
+        PyIndexError::new_err(format!(
+            "index {item} is outside axis {axis}, which has length {dim}"
+        ))
+    };
+    let index: isize = item.extract().map_err(|error: PyErr| {
+        if error.is_instance_of::<PyOverflowError>(item.py()) {
+            outside()
+        } else {
+            error
+        }
+    })?;
+    let index = if index < 0 {
+        index.checked_add_unsigned(dim).ok_or_else(outside)?
+    } else {
+        index
+    };
+    match usize::try_from(index) {
+        Ok(index) if index < dim => Ok(AxisIndex::At(index)),
+        _ => Err(outside()),
+    }
+}
+
+/// What `index` selects from an array: a flint, or a new array.
+fn select(array: &FlintNDVec<f64>, index: &Index) -> PyResult<Operand> {
+    let view = array.view().slice(&index.axes);
+    let view = view.ok_or_else(|| PyIndexError::new_err("the index is outside the array"))?;
+    Ok(match view.get(&[]) {
+        Some(element) if index.is_element => Operand::Scalar(element),
+        _ => Operand::Array(Arc::new(view.to_nd_vec())),
+    })
+}
+
+/// The shape that the arguments of `reshape` ask for.
+fn new_shape(args: &Bound<'_, PyTuple>, size: usize) -> PyResult<Vec<usize>> {
+    let dims: Vec<isize> = match args.len() {
+        1 if !args.get_item(0)?.hasattr("__index__")? => args.get_item(0)?.extract()?,
+        _ => args.extract()?,
+    };
+    let wrong = || {
+        PyValueError::new_err(format!(
+            "can't reshape an array of size {size} into the shape {args}"
+        ))
+    };
+    let known = dims.iter().filter(|&&n| n != -1);
+    let known = known.map(|&n| usize::try_from(n));
+    let known: Vec<usize> = known.collect::<Result<_, _>>().map_err(|_| wrong())?;
+    let missing = match dims.len() - known.len() {
+        0 => 0, // not used
+        1 => {
+            let product = known.iter().try_fold(1_usize, |a, &b| a.checked_mul(b));
+            match product {
+                Some(product) if product > 0 && size.is_multiple_of(product) => size / product,
+                _ => return Err(wrong()),
+            }
+        }
+        _ => return Err(PyValueError::new_err("only one dimension can be -1")),
+    };
+    Ok(dims
+        .iter()
+        .map(|&n| usize::try_from(n).unwrap_or(missing))
+        .collect())
+}
+
+#[pymethods]
+impl PyFlintArray {
+    #[new]
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn py_new(_args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        Err(PyTypeError::new_err(
+            "make a flint_array with flint_array.from_numpy(x) or \
+             flint_array.from_bounds(lb, ub)",
+        ))
+    }
+
+    /// An array of intervals around the numbers in a numpy array.
+    ///
+    /// Floats are widened by one ULP of their own type on each side, because
+    /// they may already have been rounded. Integers are exact up to 2**53.
+    /// Takes float32, float64 and integer dtypes.
+    #[staticmethod]
+    #[pyo3(signature = (x, /))]
+    fn from_numpy(x: &Bound<'_, PyAny>) -> PyResult<Self> {
+        numpy::array_from_numbers(x).map(Self::from_core)
+    }
+
+    /// An array with exactly these lower and upper bounds, from two float
+    /// numpy arrays of the same shape.
+    #[staticmethod]
+    fn from_bounds(lb: &Bound<'_, PyAny>, ub: &Bound<'_, PyAny>) -> PyResult<Self> {
+        numpy::array_from_bounds(lb, ub).map(Self::from_core)
+    }
+
+    // ---- Export ----
+
+    /// The lower bounds, as a read-only numpy array that is not a copy.
+    ///
+    /// It is a snapshot: assigning to the flint_array later doesn't change it.
+    #[getter]
+    fn lb<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        export::bounds_array(py, self.data(), false)
+    }
+
+    /// The upper bounds, as a read-only numpy array that is not a copy.
+    ///
+    /// It is a snapshot: assigning to the flint_array later doesn't change it.
+    #[getter]
+    fn ub<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        export::bounds_array(py, self.data(), true)
+    }
+
+    // Without this, numpy would take the array for a sequence of objects.
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn __array__(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Py<PyAny>> {
+        Err(PyTypeError::new_err(
+            "a flint_array can't be converted to one numpy array: use its bounds, .lb and .ub",
+        ))
+    }
+
+    // numpy then leaves operators with its arrays and scalars to this class.
+    #[classattr]
+    fn __array_ufunc__() -> Option<Py<PyAny>> {
+        None
+    }
+
+    // ---- Shape ----
+
+    /// The length of each axis.
+    #[getter]
+    fn shape<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, self.data().shape().dims())
+    }
+
+    /// The number of axes.
+    #[getter]
+    fn ndim(&self) -> usize {
+        self.data().ndim()
+    }
+
+    /// The number of elements.
+    #[getter]
+    fn size(&self) -> usize {
+        self.data().size()
+    }
+
+    fn __len__(&self) -> PyResult<usize> {
+        let shape = self.data().shape();
+        let first = shape.dims().first().copied();
+        first.ok_or_else(|| PyTypeError::new_err("a 0-dimensional flint_array has no len()"))
+    }
+
+    fn __bool__(&self) -> PyResult<bool> {
+        Err(PyValueError::new_err(
+            "the truth value of a flint_array is ambiguous: compare it, and use .all() or \
+             .any() on the result",
+        ))
+    }
+
+    /// A copy with another shape, given as ints or as one tuple. One of them
+    /// can be -1, and is then worked out from the size.
+    #[pyo3(signature = (*shape))]
+    fn reshape(&self, shape: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let data = self.data();
+        let size = data.size();
+        let dims = new_shape(shape, size)?;
+        if dims.len() > jef_flint::MAX_DIMS {
+            return Err(PyValueError::new_err(format!(
+                "arrays have at most {} dimensions, not {}",
+                jef_flint::MAX_DIMS,
+                dims.len()
+            )));
+        }
+        let array = FlintNDVec::clone(&data).reshape(&dims);
+        array.map(Self::from_core).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "can't reshape an array of size {size} into the shape {}",
+                numpy::shape_text(&dims)
+            ))
+        })
+    }
+
+    /// A copy with the axes in reverse order.
+    #[getter(T)]
+    fn transposed(&self) -> Self {
+        Self::from_core(self.data().view().transpose().to_nd_vec())
+    }
+
+    fn __repr__(&self) -> String {
+        let data = self.data();
+        if data.size() > MAX_PRINTED {
+            let shape = data.shape();
+            format!("<flint_array of shape {}>", numpy::shape_text(shape.dims()))
+        } else {
+            data.to_string()
+        }
+    }
+
+    // ---- Indexing ----
+
+    fn __getitem__<'py>(&self, key: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let data = self.data();
+        let index = Index::new(key, data.shape().dims())?;
+        select(&data, &index)?.into_python(key.py())
+    }
+
+    fn __setitem__(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        // Everything that can fail or call Python comes before the write.
+        let index = Index::new(key, self.data().shape().dims())?;
+        let Some(value) = Operand::new(value)? else {
+            return Err(PyTypeError::new_err(format!(
+                "can't assign '{}' to a flint_array",
+                value.get_type().name()?
+            )));
+        };
+        let outside = || PyIndexError::new_err("the index is outside the array");
+        let mut data = self.lock();
+        if let Operand::Array(value) = &value {
+            let target = data.view().slice(&index.axes).ok_or_else(outside)?;
+            numpy::check_same_shape(target.shape().dims(), value.shape().dims())?;
+        }
+        // copies the data if an export, or `value`, shares it
+        let mut target = Arc::make_mut(&mut data).view_mut();
+        let mut target = target.slice_mut(&index.axes).ok_or_else(outside)?;
+        match value {
+            Operand::Scalar(value) => target.fill(value),
+            Operand::Array(value) => target.assign(value.view()),
+        }
+        Ok(())
+    }
+
+    fn __iter__(&self) -> PyResult<PyFlintArrayIterator> {
+        if self.data().ndim() == 0 {
+            return Err(PyTypeError::new_err(
+                "can't iterate over a 0-dimensional flint_array",
+            ));
+        }
+        Ok(PyFlintArrayIterator {
+            array: self.data(),
+            next: 0,
+        })
+    }
+
+    // Equality means overlap, which isn't transitive, so no useful hash can
+    // agree with it.
+    #[classattr]
+    const __hash__: Option<Py<PyAny>> = None;
+
+    // ---- Arithmetic ----
+
+    fn __neg__(&self) -> Self {
+        Self::from_core(-self.data().view())
+    }
+
+    fn __add__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Add, self.operand(), other, false)
+    }
+
+    fn __radd__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Add, self.operand(), other, true)
+    }
+
+    fn __sub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Sub, self.operand(), other, false)
+    }
+
+    fn __rsub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Sub, self.operand(), other, true)
+    }
+
+    fn __mul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Mul, self.operand(), other, false)
+    }
+
+    fn __rmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Mul, self.operand(), other, true)
+    }
+
+    fn __truediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Div, self.operand(), other, false)
+    }
+
+    fn __rtruediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        binary(Arithmetic::Div, self.operand(), other, true)
+    }
+
+    // ---- Comparison ----
+
+    fn __richcmp__<'py>(
+        &self,
+        other: &Bound<'py, PyAny>,
+        op: CompareOp,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        compare(op, self.operand(), other)
+    }
+}
+
+/// Iterates over the first axis of an array, as it was when iteration began.
+#[pyclass(name = "_flint_array_iterator", module = "jef_flint")]
+pub struct PyFlintArrayIterator {
+    array: Arc<FlintNDVec<f64>>,
+    next: usize,
+}
+
+#[pymethods]
+impl PyFlintArrayIterator {
+    fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+
+    fn __next__<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        if self.next >= self.array.shape().dims()[0] {
+            return Ok(None);
+        }
+        let index = Index {
+            axes: vec![AxisIndex::At(self.next)],
+            is_element: self.array.ndim() == 1,
+        };
+        self.next += 1;
+        select(&self.array, &index)?.into_python(py).map(Some)
+    }
+}

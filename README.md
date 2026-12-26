@@ -4,7 +4,7 @@ Rounded floating-point intervals, or *flints*, in Rust with SIMD, on the way
 to a Python package.
 
 **Not released yet.** The Rust crate works, and the Python package,
-`jef_flint`, has a scalar type; arrays come next. Nothing is on PyPI or
+`jef_flint`, has a scalar and an n-dimensional array. Nothing is on PyPI or
 crates.io.
 
 ```python
@@ -14,6 +14,36 @@ False
 >>> flint(0.2)*3 == flint(0.6)
 True
 ```
+
+Arrays are made from numpy arrays, and give their bounds back as numpy arrays:
+
+```python
+>>> import numpy as np
+>>> from jef_flint import flint_array
+>>> x = np.array([[0.1, 0.2], [0.3, 0.4]])
+>>> a = flint_array.from_numpy(x) * 3
+>>> a
+[[0.3, 0.6], [0.9, 1.2]]
+>>> a == np.array([[0.3, 0.6], [0.9, 1.2]])
+array([[ True,  True],
+       [ True,  True]])
+>>> a[:, 0] = 1
+>>> a.lb
+array([[1. , 0.6],
+       [1. , 1.2]])
+```
+
+They differ from numpy arrays in a few ways:
+
+- **Slices are copies.** `a[:, 0] = 1` changes `a`, but after `b = a[:, 0]`,
+  `b[0] = 5` changes only `b`.
+- **`.lb` and `.ub` are read-only snapshots.** They don't copy, and they keep
+  their values if `a` changes later.
+- **There is no broadcasting yet.** Both sides must have the same shape, or
+  one must be a single number.
+
+`flint_array.from_bounds(lb, ub)` makes an array from bounds you already have.
+numpy 1.23.2 or later is needed, including numpy 2.
 
 ## What is a flint?
 

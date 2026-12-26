@@ -1,7 +1,7 @@
 # N-dimensional arrays
 
-The design agreed with jef on 2026-12-26: first what the core crate has, then
-what is agreed for the Python binding, which is not built yet.
+The design agreed with jef on 2026-12-26 and the reasons for it: first the core
+crate, then the Python class.
 
 ## In the core (`crates/jef-flint/src/nd/`)
 
@@ -43,37 +43,42 @@ Limits to know about:
 - **`from_flat`, `full`, `fill` and `from_values` on flints don't check the
   bounds.** They take what a `Flint` or flat array holds.
 
-## Agreed for the Python binding, not built
+## In Python (`crates/jef-flint-py/`)
 
-- **One class,** for `f64`, that owns an `Arc<FlintNDVec<f64>>`. Its name is
-  open.
-- **`from_numpy(x)`** copies and makes intervals. It takes float32, float64
-  and integers; other dtypes raise `TypeError`. Float32 widens by one float32
-  ULP, because that is how precisely it was rounded: `from_values` does this.
-- **`from_bounds(lb, ub)`** takes the bounds as given, so that a round trip
-  through numpy doesn't widen them.
-- **`.lb` and `.ub`** are read-only numpy arrays that don't copy. They are
-  snapshots: a later write to the flint array copies its data first
-  (`Arc::make_mut`) if an export is still alive.
-- **Slices copy.** `a[i, j] = x` and `a[:, 0] = x` work, for a scalar or the
-  same shape. Writing to a saved slice does not change its parent, unlike
-  numpy, and the docs must say so.
-- **Arithmetic** takes the same shape or a scalar.
-- **Plain ndarrays mix with flints** by the `from_numpy` rules, with
-  `__array_ufunc__ = None` on both the array class and the scalar. Without it
-  numpy loops over the elements and returns an array of Python objects.
-- **Comparisons** return numpy bool arrays.
-- **`np.asarray(a)` raises `TypeError`** and points to `.lb` and `.ub`. It has
-  to be done explicitly, or numpy treats the array as a sequence.
-- **numpy becomes a runtime dependency** of the Python package.
+`jef_flint.flint_array` owns a `FlintNDVec<f64>`. What it does is in its
+docstrings and in `tests/test_array.py`; these are the reasons.
 
-Findings for whoever builds it:
+- **`from_numpy` widens float32 by a float32 ULP,** because that is how
+  precisely it was rounded. Converting it to float64 first would give an
+  interval around `np.float32(0.1)` that misses 0.1.
+- **`from_bounds` widens nothing,** so a round trip through numpy is exact.
+- **Exports are snapshots.** `.lb` and `.ub` share the array's memory through
+  an `Arc`, and every write goes through `Arc::make_mut`. The first write
+  after an export copies the data if the export is still alive.
+- **Slices copy,** so the class needs no strides and no shared parent.
+  `a[:, 0] = x` still works, because Python makes it one call on `a`.
+- **The data is behind a lock** that is never held while Python code can run.
+  PyO3's own borrow check raised errors when an index object used the array,
+  and would also when numpy releases the GIL during a conversion.
+- **`__array_ufunc__ = None`** on both classes makes numpy leave its operators
+  to us. Without it numpy loops over the elements and returns an array of
+  Python objects.
+- **`__array__` raises,** or numpy would take the array for a sequence.
+- **Comparing with an unsupported numpy value raises `TypeError`,** also for
+  `==`, while `flint(1) == "1"` is `False`.
 
-- PyO3's buffer API works with `abi3-py311`, so the numpy crate isn't needed.
-- **Byte order, not tested:** reading PyO3 0.30.1's `buffer.rs`, a
-  little-endian machine accepts big-endian (`>d`) buffers as native. Test it,
-  or have numpy convert to native order first.
-- numpy isn't in the dev dependencies yet, and the wheel check in `AGENTS.md`
-  needs it too.
-- A view gives everything an export needs: `lb()`, `ub()`, `strides()` (in
-  elements, not bytes), `offset()` and `shape()`.
+Reaching numpy:
+
+- **No numpy C API and no `numpy` crate:** only numpy's Python functions and
+  the buffer protocol. So one abi3 wheel serves numpy 1 and 2.
+- **PyO3 0.30 mixes up byte order.** On a little-endian machine its
+  `PyBuffer` accepts `>d` as native, by its source, and refuses `<d`, which
+  numpy 1.23 can produce. `elements` in `numpy.rs` therefore has numpy make
+  the array native first.
+- **PyO3's `PyBuffer` can't read 0-dimensional buffers** (`shape is null`), so
+  arrays are flattened first.
+- **Test against numpy 1.23.2 too:** the `<d` problem didn't show on numpy 2.
+
+Speed, for a million float64 elements on 2026-12-26 (best of 30): `a + b`
+took 3.1 ms and `a * b` 4.5 ms, where plain numpy took 1.35 ms for each.
+`from_numpy` took 9 ms, and `.lb` almost nothing.

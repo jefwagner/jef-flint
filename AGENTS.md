@@ -26,10 +26,10 @@ translates.
 core crate works (351 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero; its elementary functions have known
 containment gaps, at the top of `backlog.md`. From Python (3.11 and later),
-`jef_flint.flint` is an immutable scalar with `+ - * /`, negation and
-comparison (78 tests). Nothing is released. The core has n-dimensional arrays;
-next is their Python class and numpy conversion, designed in
-`notes/nd-arrays.md`.
+`jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
+array, with `+ - * /`, negation, comparison and conversion from and to numpy
+(455 tests). Nothing is released. Next: fix the elementary functions, or add
+numpy's broadcasting; both are in `backlog.md`.
 
 ## System layout
 
@@ -42,11 +42,13 @@ next is their Python class and numpy conversion, designed in
 - `crates/jef-flint-py/` — the binding crate (PyO3, abi3 for Python 3.11 and
   later), which builds the module `jef_flint._jef_flint`. It only translates;
   interval logic goes in the core. It has no Rust tests, because a test
-  binary would have to link to libpython.
+  binary would have to link to libpython. `scalar.rs` (`flint`), `array.rs`
+  (`flint_array`), `operand.rs` (the operators of both), `numpy.rs` (reading
+  numpy values), `export.rs` (lending the bounds to numpy).
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
-  (version) and `test_scalar.py` (`flint`).
+  (version), `test_scalar.py` (`flint`) and `test_array.py` (`flint_array`).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -68,7 +70,7 @@ next is their Python class and numpy conversion, designed in
 ## Build and test
 
 Free to run without asking (read-only checks). Checked in the container on
-2026-12-25.
+2026-12-26.
 
 Everything uses the pinned nightly through `rust-toolchain.toml`; no
 `+nightly` is needed. The crate uses `#![feature(portable_simd)]` and
@@ -102,7 +104,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 78 passed; rebuilds first if a Rust source changed
+uv run pytest              # 455 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -110,15 +112,19 @@ If the version tests fail after the version goes *back* to one built before
 (a revert, or a branch switch), Cargo has reused a stale module. Rebuild it:
 `cargo clean --release -p jef-flint-py && touch Cargo.toml`.
 
-To check a wheel, install it in a clean venv for the oldest and the newest
-Python, and run the tests from outside the repo, so that they import the
-wheel and not `python/`:
+numpy 2 is the main target, and `uv.lock` holds it. numpy 1 is supported from
+1.23.2, so a change to the binding must also pass there. To check a wheel,
+install it in clean venvs with the oldest numpy, the first numpy 2 and the
+newest, and run the tests from outside the repo, so that they import the wheel
+and not `python/`:
 
 ```sh
 t=$(mktemp -d) && mkdir $t/repo && cp -r Cargo.toml tests $t/repo
-for v in 3.11 3.14; do
-  uv venv -p $v $t/$v && uv pip install -p $t/$v target/wheels/*.whl pytest
-  (cd $t/repo && $t/$v/bin/python -m pytest -q tests)
+for v in "3.11 numpy==1.23.2" "3.12 numpy==2.0.*" "3.14 numpy>=2"; do
+  p=${v% *}; n=${v#* }
+  uv venv -p $p $t/$p
+  uv pip install -p $t/$p/bin/python target/wheels/*.whl "$n" pytest
+  (cd $t/repo && $t/$p/bin/python -m pytest -q tests)
 done
 ```
 

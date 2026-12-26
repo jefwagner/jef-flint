@@ -25,18 +25,19 @@ Ideas and known problems, most important first. Triaged in planning.
   rules, scalar and SIMD. If the proper range is as fast, use it; otherwise
   keep the simple rule.
 
-- **Arrays and numpy conversion in Python.** The next run: bind `FlintNDVec`
-  as a Python class, with `from_numpy`, `from_bounds`, `.lb`, `.ub`, slicing,
-  assignment, arithmetic and comparison. The design is agreed, in
-  `notes/nd-arrays.md`. Only the name of the class is open.
-
 - **`bool(flint(0))` is `True`,** Python's default for any object. To decide:
   what "is zero" means for an interval. numpy-flint gives `False`.
 
 - **Broadcasting by numpy's rule,** for example `(100, 3)` with `(3,)`. Arrays
   now take the same shape or a scalar, which is a subset of it.
 
+- **More for `flint_array`:** `sum` and other reductions, building one from a
+  list of flints, mask and integer-array indexing, pickling and `copy`.
+
 ## Small
+
+- PyO3's `is_matching_endian` (0.30.1, `buffer.rs`) seems to have `<` and `>`
+  the wrong way round on little-endian machines. Report it upstream.
 
 - `add` and `uiadd` in `lib.rs` are public but look like early SIMD
   experiments. Remove them before a release.
