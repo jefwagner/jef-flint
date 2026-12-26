@@ -46,9 +46,9 @@ bugs, to fix in that repo if at all.
 
 ## In the binding
 
-- **Accepted values** are `flint`, `float` and `int`, with subclasses, so
-  `np.float64` works and `np.float32`, `np.int64` and `Fraction` raise
-  `TypeError`. Array conversion will have to decide these by dtype.
+- **Accepted values** are `flint`, `float` and `int`, with subclasses, and
+  since 2026-12-26 numpy scalars of float32, float64 and the integer dtypes.
+  Other numpy scalars, and types such as `Fraction`, raise `TypeError`.
 - **Ints too big for a float raise `OverflowError` everywhere,** even in
   `==`, where Python's own float returns `False`.
 - **Core fields are private.** The binding needed `lb()` and `ub()` added to

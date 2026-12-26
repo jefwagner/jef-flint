@@ -2,6 +2,25 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: flint arrays in Python, with numpy import and export
+
+`jef_flint.flint_array` is an n-dimensional array of flints that is made from
+numpy arrays and gives its bounds back as numpy arrays.
+
+- **Import:** `from_numpy` puts an interval around each number, and
+  `from_bounds` takes bounds as they are.
+- **Export:** `.lb` and `.ub` are read-only numpy arrays that share memory and
+  keep their values when the flint array changes.
+- **Use:** indexing, assignment, reshaping, `+ - * /` and comparison, for the
+  same shape or a single number, also mixed with plain numpy arrays. Slices
+  are copies.
+- **The scalar `flint` takes numpy scalars** such as `np.int64` and
+  `np.float32`, and `ndarray * flint` gives a `flint_array`.
+- **numpy is now a dependency,** from 1.23.2. One wheel was tested with numpy
+  1.23.2, 2.0.2 and 2.5.5.
+
+Tests: 351 in Rust and 455 in Python.
+
 ## 2026-12-26: n-dimensional arrays in the core
 
 The core crate has arrays that carry a shape, ready to be bound to Python as
