@@ -4,8 +4,13 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **The elementary functions in Python,** for `flint` and `flint_array`. The core
-  has them for scalars and flat arrays, so the `ND` types need them first.
+- **The rules of `**` at the edge of its domain,** in a run of its own.
+  `flint(-2) ** 2.0` and `flint(0.0) ** 0.5` give NaN. jef leans towards counting
+  a whole-number float exponent as exact, and towards using only the part of the
+  base from 0 up, as `sqrt` does. To think through first: what someone who comes
+  from real analysis expects, and the present rule that an interval across the edge
+  of a domain is cut to the part inside. Related cases are in
+  `notes/elementary-functions.md` under "Still open".
 
 - **Tighter division when zero is a bound of the divisor.** The rule now
   gives `[-inf, inf]` for any divisor containing zero. When zero is
@@ -20,8 +25,8 @@ Ideas and known problems, most important first. Triaged in planning.
 - **Broadcasting by numpy's rule,** for example `(100, 3)` with `(3,)`. Arrays
   now take the same shape or a scalar, which is a subset of it.
 
-- **More for `flint_array`:** `sum` and other reductions, building one from a
-  list of flints, mask and integer-array indexing, pickling and `copy`.
+- **More for `flint_array`:** `sum` and other reductions, mask and
+  integer-array indexing, pickling and `copy`.
 
 ## Before a release
 

@@ -79,6 +79,36 @@ Reaching numpy:
   arrays are flattened first.
 - **Test against numpy 1.23.2 too:** the `<d` problem didn't show on numpy 2.
 
-Speed, for a million float64 elements on 2026-12-26 (best of 30): `a + b`
+The elementary functions:
+
+- **In the core they are methods of `FlintND`,** next to the comparisons, so owned
+  arrays and strided views share them. They always give a `FlintNDVec`. A scalar as
+  the first argument has its own method, such as `rpowf`.
+- **`jef_flint.sin(x)` converts its argument,** as the operators already did. That
+  hides nothing: the result is always a `flint` or `flint_array`.
+- **The names are those of Python's `math`,** and there is no `jef_flint.pow` or
+  `jef_flint.abs`: `from jef_flint import *` must not replace a builtin.
+- **NaN outside the domain, no exception,** unlike `math.sqrt(-1)`. One bad element
+  shouldn't cost the whole array.
+- **A list converts each element as `flint()` does,** and doesn't go through a numpy
+  array, which would turn the ints beside a float into floats and widen them.
+- **Lists are for functions, not operators:** `a + [1, 2]` stays a `TypeError`.
+- **Arrays in a list raise `TypeError`,** where numpy would stack them.
+- **The methods are written out twice,** in `scalar.rs` and `array.rs`: PyO3 takes
+  one block of methods for each class and doesn't expand macros inside it.
+
+Speed, for a million float64 elements on 2026-12-26 (best of 7), as methods of an
+array with values from 0 to 1. `jef_flint.sin(x)` of a numpy array adds about
+15 ms for the conversion. `from_list` took 82 ms.
+
+| | flint_array | numpy | ratio |
+|---|---|---|---|
+| `sin` | 57 ms | 9.8 ms | 5.8 |
+| `exp` | 22 ms | 5.5 ms | 4.0 |
+| `sqrt` | 11 ms | 1.3 ms | 7.9 |
+
+With values from -100 to 100 the ratio was 2.5 for `sin` and 2.8 for `exp`.
+
+Speed of the arithmetic, for a million float64 elements on 2026-12-26 (best of 30): `a + b`
 took 3.1 ms and `a * b` 4.5 ms, where plain numpy took 1.35 ms for each.
 `from_numpy` took 9 ms, and `.lb` almost nothing.

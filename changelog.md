@@ -2,6 +2,21 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: elementary functions in Python
+
+`jef_flint.sin(math.pi) == 0` is now `True`. The core's elementary functions work
+from Python, on `flint` and `flint_array`.
+
+- **Functions and methods:** `jef_flint.sin(x)` and `a.sin()`, with the names of
+  Python's `math`. The functions also take numbers, numpy arrays and lists.
+- **Powers and absolute values:** `a ** b`, `pow(a, b)` and `abs(a)`.
+- **`flint_array.from_list`** makes an array from nested lists. Ints stay exact.
+- **In the core,** the n-dimensional types have the functions too.
+- **Deferred:** `flint(-2) ** 2.0` and `flint(0.0) ** 0.5` give NaN for now. See
+  `backlog.md`.
+
+Tests: 423 in Rust and 609 in Python.
+
 ## 2026-12-26: elementary functions that contain the exact answer
 
 Every elementary function in the core now returns an interval that holds the
