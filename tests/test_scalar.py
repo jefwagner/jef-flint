@@ -260,6 +260,9 @@ def test_everything_times_zero_is_nan():
         (lambda: flint(0.2), "0.2"),
         (lambda: flint(1e300), "1e300"),
         (lambda: flint(0.2) * 3, "0.6"),
+        (lambda: flint(-0.2), "-0.2"),
+        (lambda: flint(-0.2) * 3, "-0.6"),
+        (lambda: flint(-3), "-3.0"),
         (lambda: flint(0), "0"),
         (lambda: flint(0.0), "0"),
         (lambda: flint(math.nan), "NaN"),
@@ -272,7 +275,6 @@ def test_repr_is_the_shortest_number_inside(f, text):
     assert str(f()) == text
 
 
-@pytest.mark.xfail(strict=True, reason="core bug: long negative repr (backlog)")
 def test_repr_of_a_negative_is_as_short():
     assert repr(flint(-1.5)) == "-1.5"
 

@@ -24,7 +24,7 @@ fix removes its entry from `backlog.md`.
   division code in `arith.rs` move to shared helpers.
   - Tests check that every array type and operand order, assignment operators
     included, matches the scalar in both the SIMD lanes and the remainder.
-- [ ] **4. Print negative flints as short as positive ones.** Format the
+- [x] **4. Print negative flints as short as positive ones.** Format the
   mirrored interval with `-` in front, so `flint(-1.5)` prints `-1.5`. Arrays
   share the code.
 

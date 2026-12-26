@@ -173,15 +173,19 @@ where
         if *lb <= T::ZERO && T::ZERO <= *ub {
             return write!(f, "0");
         }
+        // a negative interval prints as "-" and its mirror image, because cutting
+        // digits off a negative number moves it toward zero, out of the interval
+        if *ub < T::ZERO {
+            write!(f, "-")?;
+            return fmt::Display::fmt(&Flint { lb: -*ub, ub: -*lb }, f);
+        }
         // get the string representaiton of the upper bound
         let mut buf = [0_u8; 32];
         let (ub_int, ub_frac, ub_exp) = ub.to_str_parts(&mut buf[..]);
         for i in 0..ub_frac.len() {
             let ub_trunc: T = FloatStringParts::from_str_parts(ub_int, &ub_frac[0..i], ub_exp);
-            // ub_trunc must lie within [lb, ub]: for positive numbers truncation
-            // always moves toward zero (smaller), so ub_trunc <= ub is automatic.
-            // For negative numbers truncation moves toward zero (larger/less negative),
-            // so ub_trunc can exceed ub — we must check both bounds.
+            // the interval is positive here, so truncation moves ub_trunc down from
+            // ub, and it only has to stay above lb; ub is checked as a safeguard
             if lb <= &ub_trunc && &ub_trunc <= ub {
                 let mut buf = ryu::Buffer::new();
                 return write!(f, "{}", buf.format(ub_trunc));
@@ -197,6 +201,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::next_up_down::NextUpDown;
 
     #[test]
     fn test_debug() {
@@ -255,6 +260,66 @@ mod tests {
             lb <= v && v <= ub,
             "output {s} ({v:.17e}) not in [{lb:.17e}, {ub:.17e}]"
         );
+    }
+
+    #[test]
+    fn test_fmt_negative_is_shortest() {
+        let x = -1.5_f64;
+        let cases = [
+            (-1.6, -1.55, "-1.6"),
+            (x.nd(), x.nu(), "-1.5"),
+            (-1.001, -0.999, "-1.0"),
+            (-3.0, -3.0, "-3.0"),
+        ];
+        for (lb, ub, text) in cases {
+            assert_eq!(text, format!("{}", Flint { lb, ub }));
+        }
+        let f = Flint {
+            lb: -1.565_f32,
+            ub: -1.555_f32,
+        };
+        assert_eq!("-1.56", format!("{f}"));
+    }
+
+    #[test]
+    fn test_fmt_negative_mirrors_positive() {
+        let values = [
+            0.1,
+            0.2,
+            1.0 / 3.0,
+            1.5,
+            123.456,
+            1e-300,
+            1e300,
+            5e-324 * 3.0,
+        ];
+        let mut cases: Vec<(f64, f64)> = values.iter().map(|x| (x.nd(), x.nu())).collect();
+        cases.push((1.0, 1000.0));
+        for (lb, ub) in cases {
+            let text = format!("{}", Flint { lb: -ub, ub: -lb });
+            assert_eq!(format!("-{}", Flint { lb, ub }), text);
+            let v: f64 = text.parse().expect("output should be a valid float");
+            assert!(-ub <= v && v <= -lb, "{text} not in [{}, {}]", -ub, -lb);
+        }
+    }
+
+    #[test]
+    fn test_fmt_negative_in_arrays() {
+        let mut lb = [-1.001_f64, -2.51, -0.5];
+        let mut ub = [-0.999_f64, -2.49, 0.5];
+        let text = "[-1.0, -2.5, 0]";
+        assert_eq!(text, format!("{}", FlintArray { lb, ub }));
+        let vec = FlintVec {
+            lb: lb.to_vec(),
+            ub: ub.to_vec(),
+        };
+        assert_eq!(text, format!("{vec}"));
+        assert_eq!(text, format!("{}", FlintView { lb: &lb, ub: &ub }));
+        let view_mut = FlintViewMut {
+            lb: &mut lb,
+            ub: &mut ub,
+        };
+        assert_eq!(text, format!("{view_mut}"));
     }
 
     // --- FlintRef Display ---

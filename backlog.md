@@ -2,17 +2,6 @@
 
 Ideas and known problems, most important first. Triaged in planning.
 
-## Core bugs
-
-Found on 2026-12-25; fix it in the session after the first binding. It has a
-strict `xfail` test in `tests/test_scalar.py`: remove the marker with the fix.
-
-- **Negative numbers print long.** `flint(-1.5)` prints as
-  `-1.4999999999999998`, because `Display` in `fmt.rs` shortens the upper
-  bound toward zero, which leaves a negative interval. Containment holds; the
-  printed value is inside. Probable fix: print `-` and then the mirrored
-  positive interval.
-
 ## Next
 
 - **More containment bugs, in `math.rs`.** Found on 2026-12-25 by reading, not
