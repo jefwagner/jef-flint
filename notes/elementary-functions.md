@@ -31,6 +31,33 @@ What changed is in `math.rs` and `math_lib.rs`:
   angles are right modulo 2π. Reaching the cut from below is enough: `y =
   [-1, 0]` with `x = [-2, -1]` gives `[π, 5π/4]`.
 
+## Still open: `**` at the edge of its domain
+
+These two follow from the rules above, and are not what a user expects:
+
+- `flint(-2) ** 2.0` is NaN: the float 2.0 becomes an interval around 2, which is
+  no longer a whole number. `flint(-2) ** 2` is about 4.
+- `flint(0.0) ** 0.5` is NaN: the float 0.0 becomes an interval that reaches just
+  below zero, where fractional powers don't exist. `flint(0.0).sqrt()` is about 0.
+
+jef leans towards yes on both of these, but has not decided (2026-12-26):
+
+- Count a whole-number float exponent as exact, only when it is an exponent.
+- Use only the part of the base from 0 up for fractional powers, as `sqrt` does.
+
+They get a run of their own, which should look from two sides: what someone who
+comes from real analysis expects of these functions, and the present rule that an
+interval across the edge of a function's domain is cut to the part inside.
+
+Related cases, seen on 2026-12-26 and also undecided:
+
+- `flint(0) ** 0.5` is `[-5e-324, 5e-324]`. It holds the exact answer, but it reaches
+  below zero, so `(flint(0) ** 0.5) ** 0.5` is NaN.
+- `[-1, 4] ** 0.5` and `flint(0.0) ** flint(0.0)` are NaN too.
+- `flint(0) ** -1` is `[1.8e308, inf]`, but `1 / flint(0)` is `[-inf, inf]`.
+- `log(2, 0.0)` is NaN, because the base reaches just below zero. Bases are not cut
+  to the part above zero.
+
 ## Logic errors that were fixed
 
 - **`sin`:** `[0, 5]` missed -1, because the minimum after a maximum was never

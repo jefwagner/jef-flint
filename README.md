@@ -42,8 +42,38 @@ They differ from numpy arrays in a few ways:
 - **There is no broadcasting yet.** Both sides must have the same shape, or
   one must be a single number.
 
-`flint_array.from_bounds(lb, ub)` makes an array from bounds you already have.
-numpy 1.23.2 or later is needed, including numpy 2.
+`flint_array.from_list([[1, 0.5], [2, 0.1]])` makes an array from a list, and
+`flint_array.from_bounds(lb, ub)` from bounds you already have. numpy 1.23.2 or
+later is needed, including numpy 2.
+
+The elementary functions have the names of Python's `math`. They are methods, and
+functions that also take plain numbers, numpy arrays and lists:
+
+```python
+>>> import math, jef_flint
+>>> jef_flint.sin(math.pi) == 0
+True
+>>> flint(math.pi).sin() == 0
+True
+>>> jef_flint.sin([0, math.pi]) == 0
+array([ True,  True])
+>>> jef_flint.sqrt(np.array([1.0, 4.0]))
+[1.0, 2.0]
+>>> flint(3) ** 2 == 9
+True
+```
+
+- **Ints are exact, floats are widened** by one ULP on each side, because they may
+  have been rounded. That can matter: `jef_flint.acosh(1)` is 0 within rounding,
+  but `jef_flint.acosh(1.0)` is about `[0, 2.1e-8]`.
+- **In a list each element keeps its own type,** so the 1 in `[1, 0.1]` is exact.
+  `np.array([1, 0.1])` makes it a float first.
+- **Outside its domain a function gives NaN** and doesn't raise an error. If only
+  part of the interval is outside, the result is that of the part inside.
+- **Powers and absolute values** are `a ** b`, `pow(a, b)` and `abs(a)`.
+- **Use ints as exponents where you can.** For now, `flint(-2) ** 2.0` and
+  `flint(0.0) ** 0.5` give NaN. `flint(-2) ** 2` and `flint(0.0).sqrt()` work.
+- **numpy's own functions** don't take flints: `np.sin(a)` raises `TypeError`.
 
 ## What is a flint?
 
@@ -57,9 +87,8 @@ is less than another only when the intervals don't overlap. With flints,
 [`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
 idea at length.
 
-The Rust crate also has elementary functions such as `sin`, `exp` and `powf`,
-[tested](notes/elementary-functions.md) to contain the exact answer. The Python
-package doesn't have them yet.
+The elementary functions, such as `sin` and `exp`, are
+[tested](notes/elementary-functions.md) to contain the exact answer.
 
 ## How it differs from numpy-flint
 

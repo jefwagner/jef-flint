@@ -146,7 +146,8 @@ since they are likely common operations when working in 3D with homogenous coord
 [x] Arithmetic and comparison for the same shape or a scalar
 [x] Formatting (one line, nested brackets)
 [_] Broadcasting by numpy's rule
-[_] Elementary functions, linear algebra and reductions
+[x] Elementary functions, for the same shape or a scalar
+[_] Linear algebra and reductions
 
 ### Basic linear algebra
 
@@ -204,6 +205,7 @@ and array types, with broadcasting as appropriate for two-input functions.
     sinh/cosh/tanh, asinh/acosh/atanh.
     Arrays (FlintArray, FlintVec, FlintView): element-wise loop via macro.
     Binary functions (powf, hypot, log, atan2): scalar-broadcast second argument.
+    N-dimensional types: methods of FlintND, also with a scalar as the first argument.
     Note: exp_m1/ln_1p tests check containment of the actual float result, not the
     exact input, because the quadratic correction term makes f(x) ≠ x near zero.
 

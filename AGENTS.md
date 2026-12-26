@@ -23,13 +23,14 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (367 tests). Its `+ - * /` contain the exact result, also
+core crate works (423 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
-array, with `+ - * /`, negation, comparison and conversion from and to numpy
-(455 tests). Nothing is released. Next: the elementary functions in Python,
-or numpy's broadcasting; both are in `backlog.md`.
+array, with arithmetic, comparison, the elementary functions, and conversion
+from lists and from and to numpy (609 tests). Nothing is released. Next: the
+rules of `**` at the edge of its domain, or numpy's broadcasting; both are in
+`backlog.md`.
 
 ## System layout
 
@@ -43,12 +44,15 @@ or numpy's broadcasting; both are in `backlog.md`.
   later), which builds the module `jef_flint._jef_flint`. It only translates;
   interval logic goes in the core. It has no Rust tests, because a test
   binary would have to link to libpython. `scalar.rs` (`flint`), `array.rs`
-  (`flint_array`), `operand.rs` (the operators of both), `numpy.rs` (reading
-  numpy values), `export.rs` (lending the bounds to numpy).
+  (`flint_array`), `operand.rs` (the operators of both), `functions.rs` (the
+  module's elementary functions, and the docstrings they share with the
+  methods), `list.rs` (reading lists), `numpy.rs` (reading numpy values),
+  `export.rs` (lending the bounds to numpy).
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
-  (version), `test_scalar.py` (`flint`) and `test_array.py` (`flint_array`).
+  (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`) and
+  `test_functions.py` (elementary functions, powers and lists).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -84,7 +88,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 367 passed, all in the core; needs a C compiler
+cargo test --workspace     # 423 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -106,7 +110,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 455 passed; rebuilds first if a Rust source changed
+uv run pytest              # 609 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -160,7 +164,7 @@ creation macros), `cmp.rs` (PartialEq/PartialOrd), `arith.rs` (operators,
 scalar/array broadcasting), `linalg.rs` (4×4 linear algebra, `IDENTITY_4X4`),
 `math.rs` (elementary functions), `math_lib.rs` (the floating point library
 under them, `pxfm`), `math_survey.rs` (tests them against CORE-MATH), `nd/` (the `ND` types: `mod.rs` owned types
-and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`).
+and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`, `math.rs`).
 `survey/check.py` checks them against mpmath.
 Deps: `num-traits`, `ryu`, `pxfm`, and `core-math` (C) for the tests only;
 edition 2024.

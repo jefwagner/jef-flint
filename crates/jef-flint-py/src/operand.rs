@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use jef_flint::{Flint, FlintND, FlintNDVec, Operand as CoreOperand};
 use pyo3::basic::CompareOp;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyFloat, PyInt};
 
 use crate::array::PyFlintArray;
+use crate::list::array_from_list;
 use crate::numpy;
 use crate::scalar::PyFlint;
 
@@ -60,6 +62,27 @@ impl Operand {
         } else {
             Ok(None)
         }
+    }
+
+    /// An argument of a function or method, which can also be a list or tuple.
+    ///
+    /// Raises the errors of [`Operand::new`] and [`array_from_list`], and
+    /// `TypeError` for any other type, naming `function`.
+    pub fn from_argument(obj: &Bound<'_, PyAny>, function: &str) -> PyResult<Self> {
+        if let Some(operand) = Self::new(obj)? {
+            Ok(operand)
+        } else if let Some(array) = array_from_list(obj)? {
+            Ok(Self::from_core(array))
+        } else {
+            Err(PyTypeError::new_err(format!(
+                "{function} needs a flint, a number, or an array or list of them, not '{}'",
+                obj.get_type().name()?
+            )))
+        }
+    }
+
+    pub fn from_core(array: FlintNDVec<f64>) -> Self {
+        Operand::Array(Arc::new(array))
     }
 
     /// As a Python `flint` or `flint_array`.
@@ -126,6 +149,80 @@ pub fn binary<'py>(
     };
     let (a, b) = if reflected { (b, a) } else { (a, b) };
     arithmetic(op, a, b)?.into_python(py)
+}
+
+/// A function of two arguments.
+#[derive(Copy, Clone)]
+pub enum Binary {
+    Power,
+    Log,
+    Atan2,
+    Hypot,
+}
+
+impl Binary {
+    /// How error messages call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Binary::Power => "**",
+            Binary::Log => "log()",
+            Binary::Atan2 => "atan2()",
+            Binary::Hypot => "hypot()",
+        }
+    }
+}
+
+/// `function(a, b)`. Raises `ValueError` if both are arrays and their shapes
+/// differ.
+pub fn elementwise(function: Binary, a: Operand, b: Operand) -> PyResult<Operand> {
+    let (a, b) = match (&a, &b) {
+        (Operand::Scalar(a), Operand::Scalar(b)) => {
+            return Ok(Operand::Scalar(match function {
+                Binary::Power => a.powf(*b),
+                Binary::Log => a.log(*b),
+                Binary::Atan2 => a.atan2(*b),
+                Binary::Hypot => a.hypot(*b),
+            }));
+        }
+        (Operand::Scalar(a), Operand::Array(b)) => {
+            return Ok(Operand::from_core(match function {
+                Binary::Power => b.rpowf(*a),
+                Binary::Log => b.rlog(*a),
+                Binary::Atan2 => b.ratan2(*a),
+                Binary::Hypot => b.rhypot(*a),
+            }));
+        }
+        (Operand::Array(a), Operand::Scalar(b)) => (a, CoreOperand::Scalar(*b)),
+        (Operand::Array(a), Operand::Array(b)) => {
+            numpy::check_same_shape(a.shape().dims(), b.shape().dims())?;
+            (a, CoreOperand::View(b.view()))
+        }
+    };
+    Ok(Operand::from_core(match function {
+        Binary::Power => a.powf(b),
+        Binary::Log => a.log(b),
+        Binary::Atan2 => a.atan2(b),
+        Binary::Hypot => a.hypot(b),
+    }))
+}
+
+/// `a ** b` for Python, or `b ** a` if `reflected`. Gives `NotImplemented` if
+/// `b` can't be an operand, or if there is a `modulo`.
+pub fn power<'py>(
+    a: Operand,
+    b: &Bound<'py, PyAny>,
+    modulo: Option<&Bound<'py, PyAny>>,
+    reflected: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = b.py();
+    if modulo.is_some() {
+        return Ok(py.NotImplemented().into_bound(py));
+    }
+    let Some(b) = Operand::new(b)? else {
+        return Ok(py.NotImplemented().into_bound(py));
+    };
+    let (a, b) = if reflected { (b, a) } else { (a, b) };
+    elementwise(Binary::Power, a, b)?.into_python(py)
 }
 
 /// `a op b` for Python: a bool for two scalars, otherwise a numpy bool array.
