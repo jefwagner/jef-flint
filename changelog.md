@@ -2,6 +2,27 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-26: the three core bugs are fixed
+
+Scalar and array `+ - * /` now keep the exact result inside the bounds under
+overflow and division by zero, and negative flints print short.
+
+- **Overflow:** `flint(1e308)*10.0` is `[1.797e308, inf]`, not `[inf, inf]`.
+  A stored infinity now means "too big for a float", so `flint(inf)` has the
+  same bounds.
+- **Division by an interval that contains zero** gives `[-inf, inf]`, also
+  when zero is only one of its bounds. The scalar and all the array types
+  follow one rule; 20 copies of the array code became one helper and the
+  scalar operator.
+- **Negative numbers** print as `-` and their mirror image: `flint(-1.5)`
+  prints `-1.5`.
+- **Left for later, in `backlog.md`:** a benchmark of a tighter division
+  range, and containment in the elementary functions. `tan`, `powf` and `log`
+  have bugs found by reading, and jef pointed out that C math libraries don't
+  guarantee 1 ULP, which is all the core allows for.
+
+Tests: 257 in Rust and 78 in Python, with no expected failures left.
+
 ## 2026-12-25: a new repo and its first Python binding
 
 Brief: `brief-2026-12-25-new-repo.md`

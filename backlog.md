@@ -18,8 +18,8 @@ Ideas and known problems, most important first. Triaged in planning.
     platform, measure it, then widen per function or use a correctly rounded
     library.
 
-- **Tighter division when zero is a bound of the divisor.** The rule in
-  `todo.md` gives `[-inf, inf]` for any divisor containing zero. When zero is
+- **Tighter division when zero is a bound of the divisor.** The rule now
+  gives `[-inf, inf]` for any divisor containing zero. When zero is
   only one of its bounds, the proper range is one-sided: `1/[0, a]` is
   `[nd(1/a), inf]`, and `1/[-a, 0]` is `[-inf, nu(-1/a)]`. Benchmark both
   rules, scalar and SIMD. If the proper range is as fast, use it; otherwise
