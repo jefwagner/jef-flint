@@ -19,6 +19,10 @@ def bounds(f):
     return f.lb, f.ub
 
 
+def interval(lb, ub):
+    return flint_array.from_bounds(np.array(float(lb)), np.array(float(ub)))[()]
+
+
 def contains(f, exact):
     """Whether the exact (Fraction or int) value lies in f, without rounding."""
     if math.isnan(f.lb) or math.isnan(f.ub):
@@ -26,6 +30,41 @@ def contains(f, exact):
     above = f.lb == -math.inf or (f.lb != math.inf and Fraction(f.lb) <= exact)
     below = f.ub == math.inf or (f.ub != -math.inf and exact <= Fraction(f.ub))
     return above and below
+
+
+# ---- Truth value ----
+
+
+@pytest.mark.parametrize(
+    "f, expected",
+    [
+        (flint(0), False),
+        (flint(0.0), False),
+        (flint(-0.0), False),
+        (flint(0.1) * 3 - flint(0.3), False),
+        (interval(-1, 4), False),
+        (interval(0, 4), False),
+        (interval(-2, 0), False),
+        (1 / flint(0), False),
+        (flint(1), True),
+        (flint(-0.5), True),
+        (flint(1e-300), True),
+        (interval(TINY, 1), True),
+        (flint(math.inf), True),
+        (flint(math.nan), True),
+    ],
+)
+def test_truth_value_is_whether_it_differs_from_zero(f, expected):
+    assert bool(f) is (f != 0) is expected
+    assert (not f) is (not expected)
+
+
+def test_truth_value_guards_a_division():
+    for b in (flint(0), flint(0.0), interval(-1, 1), 1 / flint(0), flint(3)):
+        if b:
+            assert math.isfinite((1 / b).lb) and math.isfinite((1 / b).ub)
+        else:
+            assert b == 0
 
 
 # ---- Construction ----

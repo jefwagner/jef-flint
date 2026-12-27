@@ -38,7 +38,7 @@ Checked against numpy-flint 0.4.0 from PyPI, on Python 3.12.
 | `flint(10**400)` | `OverflowError` | `SystemError` |
 | `flint(1) == "1"` | `False` | `True` |
 | `hash()` | `TypeError` | works |
-| `bool(flint(0))` | `True` (Python's default) | `False` |
+| `bool(flint(0))` | `False`, as `flint(0) != 0` (decision 17) | `False` |
 | `float()` | `TypeError` | the middle value |
 
 The division bug, the `SystemError` and `flint(1) == "1"` are numpy-flint

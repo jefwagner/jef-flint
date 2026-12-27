@@ -4,12 +4,6 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **`bool(flint(0))` is `True`,** Python's default for any object. To decide:
-  what "is zero" means for an interval. numpy-flint gives `False`.
-
-- **Broadcasting by numpy's rule,** for example `(100, 3)` with `(3,)`. Arrays
-  now take the same shape or a scalar, which is a subset of it.
-
 - **More for `flint_array`:** `sum` and other reductions, mask and
   integer-array indexing, pickling and `copy`.
 

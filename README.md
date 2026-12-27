@@ -39,8 +39,11 @@ They differ from numpy arrays in a few ways:
   `b[0] = 5` changes only `b`.
 - **`.lb` and `.ub` are read-only snapshots.** They don't copy, and they keep
   their values if `a` changes later.
-- **There is no broadcasting yet.** Both sides must have the same shape, or
-  one must be a single number.
+- **`a += b` makes a new array.** If `b` is bigger, `a` gets the bigger shape,
+  where numpy raises an error.
+
+Otherwise shapes are combined as in numpy: a `(100, 3)` array plus a `(3,)` array
+adds it to each row.
 
 `flint_array.from_list([[1, 0.5], [2, 0.1]])` makes an array from a list, and
 `flint_array.from_bounds(lb, ub)` from bounds you already have. numpy 1.23.2 or
@@ -84,6 +87,9 @@ outward, so that the exact answer stays between them. Two flints are equal
 when their intervals overlap, meaning they could be the same number, and one
 is less than another only when the intervals don't overlap. With flints,
 `flint(0.2)*3 == flint(0.6)` is true.
+
+As for floats, `if a:` means `if a != 0:`. For a flint, that is false if it *could* be 0,
+so `if b: a / b` never divides by something that could be 0.
 
 In that sense the laws of arithmetic hold: `(a/b)*b == a` is true, even if `b` is 0. But
 `==` is not transitive, and `a - a` is not exactly 0.

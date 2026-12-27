@@ -50,6 +50,40 @@ impl Shape {
     pub fn size(&self) -> usize {
         self.dims().iter().product()
     }
+
+    /// The shape of a result for two arrays, by numpy's broadcasting rule.
+    ///
+    /// The shapes are lined up at their last axes. Two axes fit if they have the
+    /// same length, or if one has length 1 or is missing: that one is repeated.
+    ///
+    /// Gives `None` if the shapes don't fit, or if [`Shape::new`] would refuse
+    /// the result.
+    pub fn broadcast(self, other: Shape) -> Option<Shape> {
+        let (long, short) = if self.ndim < other.ndim {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let mut dims = long.dims;
+        let extra = long.ndim - short.ndim;
+        for (dim, &other) in dims[extra..].iter_mut().zip(short.dims()) {
+            if *dim == 1 {
+                *dim = other;
+            } else if other != 1 && other != *dim {
+                return None;
+            }
+        }
+        Shape::new(&dims[..long.ndim])
+    }
+
+    /// True if an array of this shape can be assigned to a part of an array that
+    /// has the shape `target`.
+    ///
+    /// It can be repeated as in [`broadcast`](Self::broadcast), but `target`
+    /// can't. Leading axes that `target` doesn't have must have length 1.
+    pub fn can_be_assigned_to(self, target: Shape) -> bool {
+        Layout::row_major(self).to_assign(target).is_some()
+    }
 }
 
 /// Prints the axis lengths, for example `[2, 3]`.
@@ -81,7 +115,9 @@ pub enum AxisIndex {
 ///
 /// # Invariant
 /// Every index inside the shape is at a valid position in the slices that the
-/// layout was made for, and no two indices share a position.
+/// layout was made for. In a mutable view, no two indices share a position; only
+/// [`broadcast_to`](Self::broadcast_to) makes layouts where they do, and those are
+/// for shared views.
 #[derive(Debug, Copy, Clone)]
 pub(super) struct Layout {
     shape: Shape,
@@ -191,6 +227,36 @@ impl Layout {
         self
     }
 
+    /// The layout that repeats the elements to fill a larger shape, with stride 0
+    /// along each repeated axis. `None` if they don't fit.
+    pub(super) fn broadcast_to(&self, shape: Shape) -> Option<Self> {
+        let extra = shape.ndim.checked_sub(self.shape.ndim)?;
+        let mut strides = [0; MAX_DIMS];
+        for (axis, (&dim, &stride)) in self.shape.dims().iter().zip(self.strides()).enumerate() {
+            if dim == shape.dims[extra + axis] {
+                strides[extra + axis] = stride;
+            } else if dim != 1 {
+                return None;
+            }
+        }
+        Some(Layout {
+            shape,
+            strides,
+            offset: self.offset,
+        })
+    }
+
+    /// The layout for assigning the elements to a view of the shape `target`:
+    /// repeated, and without the leading axes of length 1 that are too many.
+    pub(super) fn to_assign(self, target: Shape) -> Option<Self> {
+        let extra = self.shape.ndim.saturating_sub(target.ndim);
+        if self.shape.dims[..extra].iter().any(|&dim| dim != 1) {
+            return None;
+        }
+        self.slice(&[AxisIndex::At(0); MAX_DIMS][..extra])?
+            .broadcast_to(target)
+    }
+
     /// True if the elements are next to each other, in row-major order.
     pub(super) fn is_contiguous(&self) -> bool {
         let mut expected = 1;
@@ -205,6 +271,20 @@ impl Layout {
             expected *= dim as isize;
         }
         true
+    }
+
+    /// The rows along the last axis, in row-major order. The layout must have an
+    /// axis.
+    pub(super) fn rows(&self) -> Rows {
+        let last = self.shape.ndim - 1;
+        let mut starts = *self;
+        starts.shape.ndim = last;
+        starts.shape.dims[last] = 0;
+        Rows {
+            starts: starts.positions(),
+            len: self.shape.dims[last],
+            stride: self.strides[last],
+        }
     }
 
     /// The positions of all elements, in row-major order.
@@ -268,9 +348,135 @@ impl Iterator for Positions {
 
 impl ExactSizeIterator for Positions {}
 
+/// The rows of a layout. Copying them whole is several times as fast as copying
+/// single elements.
+pub(super) struct Rows {
+    /// Where each row starts.
+    pub(super) starts: Positions,
+    /// The number of elements in a row.
+    pub(super) len: usize,
+    stride: isize,
+}
+
+impl Rows {
+    /// Append the row that starts at the position `start` in `data`.
+    pub(super) fn copy<T: Copy>(&self, data: &[T], start: usize, to: &mut Vec<T>) {
+        match self.stride {
+            0 => to.resize(to.len() + self.len, data[start]),
+            1 => to.extend_from_slice(&data[start..start + self.len]),
+            stride => {
+                let position = |i| (start as isize + i as isize * stride) as usize;
+                to.extend((0..self.len).map(|i| data[position(i)]));
+            }
+        }
+    }
+}
+
+/// Help for the tests of broadcasting in this module and its neighbours.
+#[cfg(test)]
+pub(super) mod test_broadcast {
+    /// Two shapes that fit together, and the shape of the result.
+    pub type Fit = (&'static [usize], &'static [usize], &'static [usize]);
+    pub const FITS: [Fit; 14] = [
+        (&[2, 3], &[3], &[2, 3]),
+        (&[2, 3], &[2, 1], &[2, 3]),
+        (&[2, 3], &[1], &[2, 3]),
+        (&[2, 3], &[], &[2, 3]),
+        (&[4, 1], &[1, 5], &[4, 5]),
+        (&[4, 1], &[5], &[4, 5]),
+        (&[1, 1, 3], &[2, 1], &[1, 2, 3]),
+        (&[3, 1, 2], &[4, 1], &[3, 4, 2]),
+        (&[2, 1, 3, 1], &[4, 1, 5], &[2, 4, 3, 5]),
+        (&[1; 8], &[2], &[1, 1, 1, 1, 1, 1, 1, 2]),
+        (
+            &[2, 1, 1, 1, 1, 1, 1, 3],
+            &[2, 1],
+            &[2, 1, 1, 1, 1, 1, 2, 3],
+        ),
+        (&[0, 3], &[1], &[0, 3]),
+        (&[1, 3], &[0, 1], &[0, 3]),
+        (&[0], &[], &[0]),
+    ];
+
+    /// All indices of a shape, in row-major order.
+    pub fn indices(shape: &[usize]) -> Vec<Vec<usize>> {
+        shape.iter().fold(vec![vec![]], |all, &dim| {
+            let longer = |i: &Vec<usize>| {
+                let start = i.clone();
+                (0..dim).map(move |k| [&start[..], &[k]].concat())
+            };
+            all.iter().flat_map(longer).collect()
+        })
+    }
+
+    /// Where the element at `index` of the result comes from in an operand.
+    pub fn source(index: &[usize], shape: &[usize]) -> Vec<usize> {
+        let last = &index[index.len() - shape.len()..];
+        let pairs = last.iter().zip(shape);
+        pairs
+            .map(|(&i, &dim)| if dim == 1 { 0 } else { i })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod test {
+    use super::test_broadcast::FITS;
     use super::*;
+
+    fn shape(dims: &[usize]) -> Shape {
+        Shape::new(dims).unwrap()
+    }
+
+    #[test]
+    fn test_broadcast_shapes_that_fit() {
+        for (a, b, result) in FITS {
+            let (a, b, result) = (shape(a), shape(b), Some(shape(result)));
+            assert_eq!((result, result), (a.broadcast(b), b.broadcast(a)));
+            assert_eq!(Some(a), a.broadcast(a));
+        }
+    }
+
+    #[test]
+    fn test_broadcast_shapes_that_do_not_fit() {
+        for (a, b) in [
+            (&[2, 3][..], &[2][..]),
+            (&[2, 3], &[3, 2]),
+            (&[2, 3], &[3, 3]),
+            (&[2, 3], &[0]),
+            (&[2, 0], &[2]),
+            (&[2, 1, 3], &[3, 2, 3]),
+        ] {
+            assert_eq!(None, shape(a).broadcast(shape(b)));
+            assert_eq!(None, shape(b).broadcast(shape(a)));
+        }
+        // each is valid, but the result has too many elements
+        let (a, b) = (shape(&[1 << 32, 1]), shape(&[1 << 32]));
+        assert_eq!(None, a.broadcast(b));
+    }
+
+    #[test]
+    fn test_can_be_assigned_to() {
+        let to = shape(&[2, 3]);
+        for dims in [
+            &[][..],
+            &[1],
+            &[3],
+            &[2, 1],
+            &[1, 3],
+            &[2, 3],
+            &[1, 1, 3],
+            &[1; 8],
+        ] {
+            assert!(shape(dims).can_be_assigned_to(to), "{dims:?}");
+        }
+        for dims in [&[2][..], &[3, 2], &[0], &[0, 3], &[2, 1, 3], &[4, 3]] {
+            assert!(!shape(dims).can_be_assigned_to(to), "{dims:?}");
+        }
+        assert!(shape(&[1, 1]).can_be_assigned_to(shape(&[])));
+        assert!(shape(&[1]).can_be_assigned_to(shape(&[0])));
+        assert!(!shape(&[2]).can_be_assigned_to(shape(&[1])));
+    }
 
     #[test]
     fn test_shape_size() {

@@ -55,3 +55,14 @@ Decided by jef later:
     `log(2, 0)`; one entirely outside gives NaN. This keeps the laws of arithmetic
     true with `==`. jef accepted that division may be slower for it. Details:
     `notes/arithmetic.md`.
+17. **`bool(a)` of a flint is `a != 0`** (2026-12-27), as for ints and floats. So it is
+    `False` if the interval contains 0, also for `[-inf, inf]`: `False` says "could be
+    0", and "no information" could be. Then `if b: a / b` never divides by something
+    that could be 0. Rejected: `True` if any value isn't 0, which misses almost every
+    computed 0, and `False` only for narrow intervals, which needs an arbitrary limit.
+    A `flint_array` has no truth value, not even with one element.
+18. **Arrays broadcast by numpy's rule** (2026-12-27), in operators, comparisons,
+    functions of two arguments and assignment. What stays different from numpy: `a += b`
+    makes a new array, so `a` gets the bigger shape where numpy raises an error, and
+    lists are no operands. `from_bounds` needs equal shapes, because a mismatch there is
+    likely a mistake. Details: `notes/nd-arrays.md`.

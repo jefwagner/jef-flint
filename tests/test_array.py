@@ -489,8 +489,8 @@ def test_assignment_follows_the_scalar():
     "value, error",
     [
         (np.zeros(3), ValueError),
-        (np.zeros((1, 4)), ValueError),
-        (np.zeros(()), ValueError),
+        (np.zeros((2, 4)), ValueError),
+        (np.zeros(0), ValueError),
         (np.array([True] * 4), TypeError),
         (np.zeros([1] * 9), ValueError),
         ([1, 2, 3, 4], TypeError),
@@ -612,7 +612,7 @@ def test_iteration_sees_the_array_as_it_was():
     assert seen == [0, 1, 2]
 
 
-@pytest.mark.parametrize("shape", [(), (1,), (3,), (0,)])
+@pytest.mark.parametrize("shape", [(), (1,), (1, 1), (3,), (0,)])
 def test_truth_value_raises(shape):
     with pytest.raises(ValueError):
         bool(counting(shape)[1])
@@ -749,10 +749,10 @@ def test_arithmetic_leaves_the_operands_alone():
 @pytest.mark.parametrize("op", OPERATORS + COMPARISONS)
 def test_different_shapes_raise(op):
     _, a = counting((2, 3))
-    for shape in [(3,), (3, 2), (1, 3), (), (6,)]:
+    for shape in [(2,), (3, 2), (3, 3), (0,), (6,)]:
         x, b = counting(shape)
         for left, right in [(a, b), (b, a), (a, x), (x, a)]:
-            with pytest.raises(ValueError, match=r"the shapes differ: \("):
+            with pytest.raises(ValueError, match=r"the shapes don't fit together: \("):
                 op(left, right)
 
 

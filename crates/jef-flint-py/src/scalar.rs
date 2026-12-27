@@ -6,13 +6,17 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 
 use crate::functions::{docstring, logarithm, with_argument};
-use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power, to_flint};
+use crate::operand::{
+    Arithmetic, Binary, Operand, binary, compare, compare_flints, power, to_flint,
+};
 
 /// A rounded floating-point interval.
 ///
 /// Its bounds, `lb` and `ub`, are meant to contain the exact result of the
 /// computation that made it. Two flints are equal if their intervals overlap,
 /// and ordered if they don't.
+///
+/// `bool(a)` is the same as `a != 0`, so it is False if `a` could be 0.
 #[pyclass(name = "flint", module = "jef_flint", frozen)]
 pub struct PyFlint(pub Flint<f64>);
 
@@ -44,6 +48,10 @@ impl PyFlint {
 
     fn __repr__(&self) -> String {
         self.0.to_string()
+    }
+
+    fn __bool__(&self) -> bool {
+        compare_flints(CompareOp::Ne, self.0, 0.into())
     }
 
     // Equality means overlap, which isn't transitive, so no useful hash can

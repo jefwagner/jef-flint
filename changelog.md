@@ -2,6 +2,16 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-27: numpy's broadcasting, and the truth value of a flint
+
+- **Arrays of different shapes** combine by numpy's rule: `(100, 3)` with `(3,)` works,
+  for operators, comparisons, `log`, `atan2`, `hypot` and assignment.
+- **`a += b`** makes a new array, so `a` can get a bigger shape. numpy raises an error.
+- **A result too large for memory** raises `MemoryError`.
+- **`bool(a)` of a flint** is `a != 0`: `False` if it could be 0. It was always `True`.
+
+Tests: 468 in Rust and 674 in Python.
+
 ## 2026-12-26: one rule for division, `log` and powers
 
 `1 / [0, 4]` is now `[1/4, inf]`, and `log(2, 0.0)` is just below 0 instead of NaN.

@@ -284,9 +284,9 @@ def test_int_too_large_raises_overflow_error():
 
 
 @pytest.mark.parametrize("name", BINARY)
-def test_different_shapes_raise(name):
+def test_shapes_that_do_not_fit_raise(name):
     a = flint_array.from_list([[1, 2, 3], [4, 5, 6]])
-    for b in ([1, 2, 3], [[1], [2]], [1], np.array([1.0, 2.0])):
+    for b in ([1, 2], [[1], [2], [3]], [], np.array([1.0, 2.0])):
         with pytest.raises(ValueError, match="shape"):
             getattr(jef_flint, name)(a, b)
         with pytest.raises(ValueError, match="shape"):
