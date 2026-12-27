@@ -11,8 +11,11 @@ use crate::{Flint, FlintArray, FlintVec};
 
 mod arith;
 mod cmp;
+#[cfg(test)]
+mod exact;
 mod fmt;
 mod math;
+mod product;
 mod reduce;
 mod select;
 mod shape;
@@ -215,6 +218,33 @@ pub trait FlintND<T: Copy> {
         T: Reducible,
     {
         reduce::sum_axes(self.view(), axes)
+    }
+
+    /// The dot product of two arrays that have one axis each, of the same length: exactly
+    /// 0 if there are no elements. Gives `None` for other shapes.
+    ///
+    /// It contains the exact result, and stays a few ULP wide for any number of exact
+    /// elements, because the rounding errors of the products and of the sum are added up
+    /// too: see `notes/summation.md` in the repository.
+    fn dot(&self, rhs: &impl FlintND<T>) -> Option<Flint<T>>
+    where
+        T: Reducible,
+    {
+        product::dot(self.view(), rhs.view())
+    }
+
+    /// The matrix product, by the rule of numpy's `@`: the last two axes are those of the
+    /// matrices, the others are broadcast, and a single axis is a row on the left and a
+    /// column on the right.
+    ///
+    /// The result has the shape that [`Shape::matmul`] gives, and this gives `None` if that
+    /// does. The elements are calculated as in [`dot`](Self::dot), but the products can be
+    /// added up in another order, so the last bits can differ.
+    fn matmul(&self, rhs: &impl FlintND<T>) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+    {
+        product::matmul(self.view(), rhs.view())
     }
 
     /// The product of all elements: exactly 1 if there are none, and the element itself

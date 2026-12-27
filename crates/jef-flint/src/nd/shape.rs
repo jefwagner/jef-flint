@@ -77,6 +77,28 @@ impl Shape {
         Shape::new(&dims[..long.ndim])
     }
 
+    /// The shape of the matrix product of two arrays, by the rule of numpy's `@`.
+    ///
+    /// The last two axes are those of the matrices, and the others are broadcast as in
+    /// [`broadcast`](Self::broadcast). A shape with one axis is a row on the left and a
+    /// column on the right, and the result doesn't have that axis.
+    ///
+    /// Gives `None` if either has no axes, if the shapes don't fit, or if [`Shape::new`]
+    /// would refuse the result.
+    pub fn matmul(self, other: Shape) -> Option<Shape> {
+        let (a, b) = (self.dims(), other.dims());
+        let (&a_len, a_rest) = a.split_last()?;
+        // the axis to add up, and those after it
+        let (b_rest, b_end) = b.split_at(b.len().saturating_sub(2));
+        let (&b_len, columns) = b_end.split_first()?;
+        if a_len != b_len {
+            return None;
+        }
+        let (a_rest, rows) = a_rest.split_at(a_rest.len().saturating_sub(1));
+        let stack = Shape::new(a_rest)?.broadcast(Shape::new(b_rest)?)?;
+        Shape::new(&[stack.dims(), rows, columns].concat())
+    }
+
     /// The shape without some of its axes, or with length 1 there if `keep_axes`:
     /// that of a sum or another reduction along `axes`.
     ///
@@ -303,6 +325,19 @@ impl Layout {
         part.shape.dims[..axes.len()].copy_from_slice(&self.shape.dims[axes.clone()]);
         part.strides[..axes.len()].copy_from_slice(&self.strides[axes]);
         part
+    }
+
+    /// The layout of a single axis as a matrix with one row, or one column.
+    pub(super) fn as_matrix(&self, is_column: bool) -> Self {
+        let (len, stride) = (self.shape.dims[0], self.strides[0]);
+        let mut matrix = Layout::row(self.offset, 1, 0);
+        matrix.shape.ndim = 2;
+        let axis = usize::from(!is_column);
+        matrix.shape.dims[1 - axis] = 1;
+        matrix.strides[1 - axis] = 0;
+        matrix.shape.dims[axis] = len;
+        matrix.strides[axis] = stride;
+        matrix
     }
 
     /// The same layout with its first element at another position.
