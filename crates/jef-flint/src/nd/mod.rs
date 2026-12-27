@@ -14,6 +14,7 @@ mod cmp;
 mod fmt;
 mod math;
 mod reduce;
+mod select;
 mod shape;
 mod view;
 
@@ -75,6 +76,24 @@ pub trait FlintND<T: Copy> {
     /// wrong number of axes.
     fn get(&self, index: &[usize]) -> Option<Flint<T>> {
         self.view().element(index)
+    }
+
+    /// A copy of the places `indices` along `axis`, in that order and as often as they
+    /// are given. The other axes stay whole.
+    ///
+    /// Gives `None` if the axis or a place doesn't exist, or if the result would be too
+    /// big for a [`Shape`].
+    fn select(&self, axis: usize, indices: &[usize]) -> Option<FlintNDVec<T>> {
+        select::select(self.view(), axis, indices)
+    }
+
+    /// A copy of the elements where `mask` is true, in row-major order, with one axis.
+    ///
+    /// The mask has one bool for each element, in row-major order. The comparisons, such
+    /// as [`gt_intervals`](Self::gt_intervals), give that. Gives `None` if it has another
+    /// length.
+    fn select_mask(&self, mask: &[bool]) -> Option<FlintNDVec<T>> {
+        select::select_mask(self.view(), mask)
     }
 
     /// `==` for each element, in row-major order: true if its interval overlaps the other.
@@ -479,6 +498,18 @@ impl<T: Copy> FlintNDVec<T> {
     /// A mutable view of all the elements.
     pub fn view_mut(&mut self) -> FlintNDViewMut<'_, T> {
         let layout = Layout::row_major(self.shape);
+        FlintNDViewMut::new(&mut self.data.lb, &mut self.data.ub, layout)
+    }
+
+    /// A view of all the elements in row-major order, with a single axis.
+    pub fn flat_view(&self) -> FlintNDView<'_, T> {
+        let layout = Layout::row(0, self.shape.size(), 1);
+        FlintNDView::new(&self.data.lb, &self.data.ub, layout)
+    }
+
+    /// A mutable view of all the elements in row-major order, with a single axis.
+    pub fn flat_view_mut(&mut self) -> FlintNDViewMut<'_, T> {
+        let layout = Layout::row(0, self.shape.size(), 1);
         FlintNDViewMut::new(&mut self.data.lb, &mut self.data.ub, layout)
     }
 }

@@ -64,6 +64,13 @@ impl<'a, T: Copy> FlintNDView<'a, T> {
         FlintNDView { layout, ..*self }
     }
 
+    /// The view repeated for assigning it to a part of the shape `target`, or `None`
+    /// if it doesn't fit.
+    pub(super) fn assigned_to(self, target: Shape) -> Option<Self> {
+        let layout = self.layout.to_assign(target)?;
+        Some(FlintNDView { layout, ..self })
+    }
+
     /// The elements in row-major order.
     pub(super) fn elements(self) -> impl Iterator<Item = Flint<T>> {
         self.layout.positions().map(move |p| self.at(p))
@@ -212,6 +219,16 @@ impl<'a, T: Copy> FlintNDViewMut<'a, T> {
     pub fn transpose_mut(&mut self) -> FlintNDViewMut<'_, T> {
         let layout = self.layout.transpose();
         FlintNDViewMut::new(self.lb, self.ub, layout)
+    }
+
+    pub(super) fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Set the element at a position in the slices of bounds.
+    pub(super) fn set(&mut self, position: usize, value: Flint<T>) {
+        self.lb[position] = value.lb;
+        self.ub[position] = value.ub;
     }
 
     /// Set every element to `value`.

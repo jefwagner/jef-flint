@@ -12,6 +12,7 @@ use crate::functions::{docstring, logarithm, with_argument};
 use crate::list::array_from_list;
 use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power};
 use crate::reduce::{Options, Reduction, reduce};
+use crate::select::{ArrayKey, Selection, does_not_fit, wrong_index};
 use crate::{export, numpy};
 
 /// Arrays with more elements than this print only their shape.
@@ -49,6 +50,50 @@ impl PyFlintArray {
     /// The data as it is now. Later writes don't change it.
     pub fn data(&self) -> Arc<FlintNDVec<f64>> {
         self.lock().clone()
+    }
+
+    /// Write to selected elements. Changes nothing if it fails.
+    fn write(&self, to: &Selection, value: &Operand) -> PyResult<()> {
+        let values = match value {
+            Operand::Scalar(_) => None,
+            Operand::Array(value) => {
+                let shape = value.shape();
+                // one element takes no array with axes, not even of length 1
+                if !shape.can_be_assigned_to(to.shape) || (to.is_element && shape.ndim() > 0) {
+                    return Err(does_not_fit(shape, to.shape));
+                }
+                if to.axis.is_some() || shape == to.shape {
+                    None
+                } else {
+                    // Repeat the values, because a flat array can't tell how. As in numpy,
+                    // leading axes of length 1 that are too many are dropped.
+                    numpy::check_memory::<[f64; 2]>(to.shape)?;
+                    let extra = shape.ndim().saturating_sub(to.shape.ndim());
+                    let value = value.view().slice(&vec![AxisIndex::At(0); extra]);
+                    let value = value.and_then(|value| value.broadcast_to(to.shape.dims()));
+                    Some(value.expect("the shape was checked").to_nd_vec())
+                }
+            }
+        };
+        let mut data = self.lock();
+        // copies the data if an export, or `value`, shares it
+        let data = Arc::make_mut(&mut data);
+        let places = &to.places;
+        let (mut target, axis) = match to.axis {
+            Some(axis) => (data.view_mut(), axis),
+            None => (data.flat_view_mut(), 0),
+        };
+        let written = match (value, &values) {
+            (Operand::Scalar(value), _) => target.fill_select(axis, places, *value),
+            (Operand::Array(_), Some(values)) => {
+                target.assign_select(axis, places, values.flat_view())
+            }
+            (Operand::Array(value), None) if to.axis.is_some() => {
+                target.assign_select(axis, places, value.view())
+            }
+            (Operand::Array(value), None) => target.assign_select(axis, places, value.flat_view()),
+        };
+        written.ok_or_else(|| PyIndexError::new_err("the index is outside the array"))
     }
 
     fn operand(&self) -> Operand {
@@ -116,10 +161,7 @@ fn axis_index(item: &Bound<'_, PyAny>, axis: usize, dim: usize) -> PyResult<Axis
         && !numpy::is_ndarray(item)?
         && item.hasattr("__index__")?;
     if !is_integer {
-        return Err(PyIndexError::new_err(format!(
-            "an index must be made of integers, slices and '...', not '{}'",
-            item.get_type().name()?
-        )));
+        return Err(wrong_index(item)?);
     }
     let outside = || {
         PyIndexError::new_err(format!(
@@ -342,19 +384,33 @@ impl PyFlintArray {
     // ---- Indexing ----
 
     fn __getitem__<'py>(&self, key: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        let py = key.py();
+        if let Some(key) = ArrayKey::new(key)? {
+            return key.read(self.data())?.into_python(py);
+        }
         let data = self.data();
         let index = Index::new(key, data.shape().dims())?;
-        select(&data, &index)?.into_python(key.py())
+        select(&data, &index)?.into_python(py)
     }
 
     fn __setitem__(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         // Everything that can fail or call Python comes before the write.
-        let index = Index::new(key, self.data().shape().dims())?;
+        let array_key = ArrayKey::new(key)?;
+        let index = match array_key {
+            Some(_) => None,
+            None => Some(Index::new(key, self.data().shape().dims())?),
+        };
         let Some(value) = Operand::new(value)? else {
             return Err(PyTypeError::new_err(format!(
                 "can't assign '{}' to a flint_array",
                 value.get_type().name()?
             )));
+        };
+        let Some(index) = index else {
+            let key = array_key.expect("there is no other index");
+            // not in one line: the write would find the data shared, and copy it
+            let shape = self.data().shape();
+            return self.write(&key.selection(shape)?, &value);
         };
         let outside = || PyIndexError::new_err("the index is outside the array");
         let mut data = self.lock();
@@ -363,11 +419,7 @@ impl PyFlintArray {
             let (from, to) = (value.shape(), target.shape());
             // one element takes no array with axes, not even of length 1
             if !from.can_be_assigned_to(to) || (index.is_element && from.ndim() > 0) {
-                return Err(PyValueError::new_err(format!(
-                    "can't assign an array of shape {} to the shape {}",
-                    numpy::shape_text(from.dims()),
-                    numpy::shape_text(to.dims())
-                )));
+                return Err(does_not_fit(from, to));
             }
         }
         // copies the data if an export, or `value`, shares it

@@ -1,6 +1,7 @@
 //! Shapes, and the strided layouts of views.
 
 use std::fmt;
+use std::ops::Range;
 
 /// The largest number of dimensions a shape can have.
 pub const MAX_DIMS: usize = 8;
@@ -293,6 +294,15 @@ impl Layout {
         row.shape.dims[0] = len;
         row.strides[0] = stride;
         row
+    }
+
+    /// The layout of some neighbouring axes, at index 0 of the others.
+    pub(super) fn axes(&self, axes: Range<usize>) -> Self {
+        let mut part = Layout::row(self.offset, 0, 0);
+        part.shape.ndim = axes.len();
+        part.shape.dims[..axes.len()].copy_from_slice(&self.shape.dims[axes.clone()]);
+        part.strides[..axes.len()].copy_from_slice(&self.strides[axes]);
+        part
     }
 
     /// The same layout with its first element at another position.
