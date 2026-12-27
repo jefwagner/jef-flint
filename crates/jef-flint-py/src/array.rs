@@ -10,7 +10,7 @@ use pyo3::types::{PyBool, PyDict, PyEllipsis, PySlice, PyTuple};
 
 use crate::functions::{docstring, logarithm, with_argument};
 use crate::list::array_from_list;
-use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power};
+use crate::operand::{self, Arithmetic, Binary, Operand, binary, compare, power};
 use crate::reduce::{Options, Reduction, reduce};
 use crate::select::{ArrayKey, Selection, does_not_fit, wrong_index};
 use crate::{export, numpy};
@@ -496,6 +496,14 @@ impl PyFlintArray {
         binary(Arithmetic::Div, self.operand(), other, true)
     }
 
+    fn __matmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        operand::matmul(self.operand(), other, false)
+    }
+
+    fn __rmatmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        operand::matmul(self.operand(), other, true)
+    }
+
     fn __pow__<'py>(
         &self,
         exponent: &Bound<'py, PyAny>,
@@ -691,6 +699,17 @@ impl PyFlintArray {
             out,
         };
         reduce(Reduction::Prod, &self.data(), options)?.into_python(py)
+    }
+
+    /// The dot product with another array, or the matrix product: the same as a @ b, for
+    /// at most two dimensions.
+    ///
+    /// Two arrays with one axis give a flint. The interval contains the exact result, and
+    /// stays narrow however many products are added up. For stacks of matrices use @,
+    /// because numpy's dot combines their axes in another way.
+    #[pyo3(signature = (other, /))]
+    fn dot<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        operand::dot(self.operand(), other)
     }
 
     /// The mean of all elements, or the means along an axis or a tuple of axes.
