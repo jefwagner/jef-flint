@@ -148,13 +148,9 @@ impl Tracked<1> {
     /// A number that is not above the exact sum, or `None` if something overflowed
     /// or was infinite or NaN, so that the errors mean nothing.
     fn below<T: Reducible>(self) -> Option<T> {
-        // An infinite error is stepped down to the largest float, so looking for
-        // infinity isn't enough. Real errors are less than half an ULP each, which
-        // is at most 2^970.
-        const TOO_BIG: f64 = f64::MAX / 16.0;
-        let (sum, error) = (self.sum[0], self.error[0]);
-        let is_valid = sum.is_finite() && error.abs() < TOO_BIG && (sum + error).is_finite();
-        is_valid.then(|| T::below(sum + error))
+        // Overflow and infinity make `lost` NaN, never infinite, and NaN stays.
+        let result = self.sum[0] + self.error[0];
+        result.is_finite().then(|| T::below(result))
     }
 }
 
@@ -837,6 +833,33 @@ mod test {
                             let x = numbers(kind, n, &mut random);
                             let what = format!("{n} numbers of kind {kind}");
                             check_sum(&x, vec(&x, &[n]).sum(), &what);
+                        }
+                    }
+                }
+
+                /// 100 times the sum of the errors is rounded to nearest, and each time
+                /// upward. Without rounding it down the lower bound would be too high.
+                #[test]
+                fn test_errors_are_rounded_in_the_safe_direction() {
+                    let big = (2.0 as $T).powi(54);
+                    let small = 1.5 * (2.0 as $T).powi(-53);
+                    let mut x = vec![big, 1.0];
+                    x.extend([small; 100]);
+                    x.push(-big);
+                    for sign in [1.0, -1.0] {
+                        // each number twice in a row for two columns, or once for each lane
+                        for copies in [2, LANES] {
+                            let all: Vec<_> = x
+                                .iter()
+                                .flat_map(|&x| vec![exactly(sign * x); copies])
+                                .collect();
+                            let a = vec(&all, &[x.len(), copies]);
+                            check_sum(&all, a.sum(), "all");
+                            let x = &all.iter().copied().step_by(copies).collect::<Vec<_>>();
+                            let sums = a.sum_axes(&[0]).unwrap();
+                            sums.view()
+                                .elements()
+                                .for_each(|sum| check_sum(x, sum, "column"));
                         }
                     }
                 }

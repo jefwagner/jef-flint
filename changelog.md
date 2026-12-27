@@ -2,6 +2,18 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-27: `sum` and the other reductions
+
+- **`sum`, `prod`, `mean`, `min` and `max`** of a `flint_array`, with numpy's `axis` and
+  `keepdims`. `np.sum(a)` and the like work too.
+- **`sum` stays narrow:** a million exact numbers give an interval 2 ULP wide, where `+` one
+  by one gives 1.3 million ULP. `notes/summation.md` explains how it can still contain the
+  exact sum.
+- **`min` and `max`** give the interval of the true minimum or maximum, which needn't be an
+  element of the array.
+
+Tests: 497 in Rust and 700 in Python.
+
 ## 2026-12-27: numpy's broadcasting, and the truth value of a flint
 
 - **Arrays of different shapes** combine by numpy's rule: `(100, 3)` with `(3,)` works,

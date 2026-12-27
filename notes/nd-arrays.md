@@ -134,3 +134,29 @@ Broadcasting with float64 on 2026-12-27 (best of 30):
 
 A short last axis is slower, because the copies are made row by row. numpy is slower
 there too.
+
+The reductions `sum`, `prod`, `mean`, `min` and `max` (2026-12-27):
+
+- **How `sum` stays narrow** is in `notes/summation.md`.
+- **Two ways through the array.** If the last axis is reduced, each result is calculated by
+  itself, with 8 lanes. Otherwise whole rows are added up, 256 results at a time, so
+  that the memory is read in order. Axes of length 1 don't count.
+- **The shape decides which, never the strides,** so a view gives the same bits as its
+  copy. A sum along an axis can differ in the last bits from the sum of that slice.
+- **The core has `sum()` and `sum_axes(&[usize])`.** `Shape::reduced` gives the shape, also
+  with the reduced axes kept.
+- **`dtype` and `out` exist only for `np.sum(a)`,** which passes them as `None`.
+- **As in numpy,** `min` raises for `(0, 0)` along axis 1, although the result would be
+  empty. An array without dimensions accepts axis 0 and -1, also for `mean`, where
+  numpy refuses it.
+
+Speed from Python for a million float64 elements (best of 5), in ms:
+
+| Shape and axis | `sum` | `prod` | `mean` | `min`, `max` |
+|---|---|---|---|---|
+| all | 3.1 | 6.7 | 3.1 | 1.2 |
+| `(1000, 1000)`, axis 0 | 3.6 | 5.3 | 3.6 | 1.8 |
+| `(1000, 1000)`, axis 1 | 3.2 | 4.1 | 3.3 | 1.3 |
+
+Short axes are slower: `sum` of `(333333, 3)` takes 12 ms along axis 0 and 22 ms along axis 1,
+where numpy takes 5 and 6 ms.

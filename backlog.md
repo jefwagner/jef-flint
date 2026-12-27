@@ -4,8 +4,10 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **More for `flint_array`:** `sum` and other reductions, mask and
-  integer-array indexing, pickling and `copy`.
+- **More for `flint_array`:** mask and integer-array indexing, pickling and `copy`.
+- **More reductions:** `dot` and `@`, `cumsum`, `std` and `var`. `dot` can track its errors
+  as `sum` does (`notes/summation.md`), with a fused multiply-add for those of the
+  products. The mean occurs many times in `var`, which makes a naive interval too wide.
 
 ## Before a release
 
