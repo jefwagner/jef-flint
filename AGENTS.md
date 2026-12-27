@@ -23,13 +23,14 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (451 tests). Its `+ - * /` contain the exact result, also
+core crate works (468 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
-from lists and from and to numpy (618 tests). Nothing is released. Next:
-`bool(flint(0))`, or numpy's broadcasting; both are in `backlog.md`.
+from lists and from and to numpy and with
+numpy's broadcasting (674 tests). Nothing is released. Next: `sum` and other reductions,
+or indexing with masks and integer arrays; both are in `backlog.md`.
 
 ## System layout
 
@@ -50,8 +51,9 @@ from lists and from and to numpy (618 tests). Nothing is released. Next:
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
-  (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`) and
-  `test_functions.py` (elementary functions, powers and lists).
+  (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`),
+  `test_functions.py` (elementary functions, powers and lists) and
+  `test_broadcast.py` (arrays of different shapes).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -87,7 +89,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 451 passed, all in the core; needs a C compiler
+cargo test --workspace     # 468 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -109,7 +111,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 618 passed; rebuilds first if a Rust source changed
+uv run pytest              # 674 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 

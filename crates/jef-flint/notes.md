@@ -145,8 +145,8 @@ since they are likely common operations when working in 3D with homogenous coord
 [x] Types that carry a shape, with views, slicing, transposing and assignment
 [x] Arithmetic and comparison for the same shape or a scalar
 [x] Formatting (one line, nested brackets)
-[_] Broadcasting by numpy's rule
-[x] Elementary functions, for the same shape or a scalar
+[x] Broadcasting by numpy's rule
+[x] Elementary functions, with the same broadcasting
 [_] Linear algebra and reductions
 
 ### Basic linear algebra

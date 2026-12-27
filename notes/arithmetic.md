@@ -48,6 +48,8 @@ Functions of one argument do use their limits, because there it works:
   `[0, 2] != [2.5, 4]`. For the same reason flints have no hash.
 - **`<=` is not transitive either.** It means "less, or could be equal". `[2.5, 4]` is
   `<= [1, 3]`, and that is `<= [0, 2]`, but `[2.5, 4]` is greater than `[0, 2]`.
+- **`not a` means "could be 0",** not "is 0", because `bool(a)` is `a != 0`. So both
+  `not a` and `a == 1` can be true.
 - **Nothing can be cancelled.** `a + c == b + c` doesn't give `a == b`: the width of `c`
   can hide the difference.
 - **`a - a` is not exactly 0,** and `a / a` not exactly 1. They contain it. A flint

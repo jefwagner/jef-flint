@@ -23,14 +23,19 @@ crate, then the Python class.
   type. Contiguous owned types export simply and go straight to the flat SIMD
   operators.
 - **`FlintNDVec` can't grow,** because numpy may be looking at its memory.
-- **Same shape or scalar only.** This is a subset of numpy's broadcasting, so
-  the full rule can be added later without changing any result.
+- **Broadcasting is a view with stride 0** along each repeated axis (decision 18).
+  Only shared views can repeat elements: in a mutable one, two indices would be the
+  same element. The two owned `FlintNDArray`s of an operator still need the same shape,
+  because the size of the result is fixed at compile time.
+- **Repeated operands are copied in blocks** of about 1000 elements for the arithmetic.
+  A full copy needs new memory, and that took longer than the arithmetic: up to 7 times
+  as long as equal shapes for f32, and now 1.5 times.
 - **`from_bounds` rejects `[inf, inf]` and `[-inf, -inf]`:** infinity means
   "too big for a float", so such a pair contains no number. The operators
   never produce one.
 - **`None` or panic:** constructors, reshape, `get` and slicing return `None`.
-  Operators, comparisons and `assign` can't, so they panic if shapes differ.
-  A binding must compare the shapes first.
+  Operators, comparisons and `assign` can't, so they panic if shapes don't fit.
+  A binding must check first, with `Shape::broadcast` and `can_be_assigned_to`.
 
 Limits to know about:
 
@@ -63,6 +68,10 @@ docstrings and in `tests/test_array.py`; these are the reasons.
 - **`__array_ufunc__ = None`** on both classes makes numpy leave its operators
   to us. Without it numpy loops over the elements and returns an array of
   Python objects.
+- **A result too large for memory raises `MemoryError`.** Rust aborts the process if
+  it can't get memory, and two small arrays can now ask for a huge result. So
+  `broadcast_shape` first reserves the memory and gives it back. On Linux that catches
+  only sizes the system refuses at once, as with numpy.
 - **`__array__` raises,** or numpy would take the array for a sequence.
 - **Comparing with an unsupported numpy value raises `TypeError`,** also for
   `==`, while `flint(1) == "1"` is `False`.
@@ -112,3 +121,16 @@ With values from -100 to 100 the ratio was 2.5 for `sin` and 2.8 for `exp`.
 Speed of the arithmetic, for a million float64 elements on 2026-12-26 (best of 30): `a + b`
 took 3.1 ms and `a * b` 4.5 ms, where plain numpy took 1.35 ms for each.
 `from_numpy` took 9 ms, and `.lb` almost nothing.
+
+Broadcasting with float64 on 2026-12-27 (best of 30):
+
+| Shapes | `a + b` | `a * b` | `a == b` | numpy `x + y` |
+|---|---|---|---|---|
+| `(1000, 1000)` twice | 3.1 ms | 4.5 ms | 1.7 ms | 1.4 ms |
+| `(1000, 1000)` and `(1000,)` | 4.4 ms | 6.1 ms | 3.7 ms | 1.5 ms |
+| `(1000, 1000)` and `(1000, 1)` | 4.5 ms | 6.2 ms | 3.4 ms | 1.6 ms |
+| `(333333, 3)` twice | 3.1 ms | 4.4 ms | 1.6 ms | 1.3 ms |
+| `(333333, 3)` and `(3,)` | 7.8 ms | 9.4 ms | 5.4 ms | 2.7 ms |
+
+A short last axis is slower, because the copies are made row by row. numpy is slower
+there too.
