@@ -2,13 +2,15 @@
 
 use jef_flint::Flint;
 use pyo3::basic::CompareOp;
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyTuple;
 
 use crate::functions::{docstring, logarithm, with_argument};
 use crate::operand::{
     Arithmetic, Binary, Operand, binary, compare, compare_flints, power, to_flint,
 };
+use crate::{numpy, pickle};
 
 /// A rounded floating-point interval.
 ///
@@ -19,6 +21,20 @@ use crate::operand::{
 /// `bool(a)` is the same as `a != 0`, so it is False if `a` could be 0.
 #[pyclass(name = "flint", module = "jef_flint", frozen)]
 pub struct PyFlint(pub Flint<f64>);
+
+impl PyFlint {
+    /// Raises the errors of [`numpy::exact_float`], and `ValueError` if the bounds are not
+    /// an interval.
+    pub fn from_exact(lb: &Bound<'_, PyAny>, ub: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let (lb, ub) = (numpy::exact_float(lb)?, numpy::exact_float(ub)?);
+        Flint::from_bounds(lb, ub).map(PyFlint).ok_or_else(|| {
+            PyValueError::new_err(
+                "the bounds are not an interval: it needs lb <= ub, or NaN in both, and can't \
+                 be the same infinity twice",
+            )
+        })
+    }
+}
 
 #[pymethods]
 impl PyFlint {
@@ -33,6 +49,31 @@ impl PyFlint {
             ))),
         }
     }
+
+    /// A flint with exactly these bounds.
+    ///
+    /// They are not widened. Each is a float, or an integer that a float holds exactly.
+    #[staticmethod]
+    fn from_bounds(lb: &Bound<'_, PyAny>, ub: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Self::from_exact(lb, ub)
+    }
+
+    // ---- Copying and pickling ----
+
+    // A flint never changes, so a copy is the flint itself, as for floats.
+    fn __copy__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
+        slf
+    }
+
+    fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
+        slf
+    }
+
+    fn __reduce_ex__<'py>(&self, py: Python<'py>, _protocol: i64) -> PyResult<Bound<'py, PyTuple>> {
+        pickle::reduce_flint(py, self)
+    }
+
+    // ---- Bounds ----
 
     /// The lower bound of the interval.
     #[getter]

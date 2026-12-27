@@ -350,7 +350,7 @@ fn shape_of_size(dims: &[usize], size: usize) -> Option<Shape> {
 ///
 /// `[inf, inf]` isn't one: infinity means "too big for a float", so its lower
 /// bound should be the largest float.
-fn bounds_are_valid<T: Float>(lb: &[T], ub: &[T]) -> bool {
+pub(crate) fn bounds_are_valid<T: Float>(lb: &[T], ub: &[T]) -> bool {
     lb.len() == ub.len()
         && lb.iter().zip(ub).all(|(&lb, &ub)| {
             (lb <= ub && lb != T::infinity() && ub != T::neg_infinity())
