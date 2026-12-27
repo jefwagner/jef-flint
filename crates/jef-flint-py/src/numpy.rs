@@ -207,11 +207,18 @@ pub fn broadcast_shape(a: Shape, b: Shape) -> PyResult<Shape> {
             shape_text(b.dims())
         ))
     })?;
-    // Two small arrays can give a huge one, and the core would abort the whole
-    // process if it couldn't get the memory. It needs at most two bounds for each
-    // element of the result and of two repeated operands. `black_box` keeps the
-    // compiler from leaving out an allocation that isn't used.
-    let mut memory = Vec::<[f64; 6]>::new();
+    // the bounds of the result and of two repeated operands
+    check_memory::<[f64; 6]>(shape)?;
+    Ok(shape)
+}
+
+/// Raise `MemoryError` if there isn't enough memory for one `T` per element.
+///
+/// For results that can be much larger than their operands: the core would abort
+/// the whole process if it couldn't get the memory.
+pub fn check_memory<T>(shape: Shape) -> PyResult<()> {
+    // `black_box` keeps the compiler from leaving out an allocation that isn't used
+    let mut memory = Vec::<T>::new();
     let result = memory.try_reserve_exact(shape.size());
     black_box(&memory);
     result.map_err(|_| {
@@ -219,8 +226,19 @@ pub fn broadcast_shape(a: Shape, b: Shape) -> PyResult<Shape> {
             "not enough memory for an array of shape {}",
             shape_text(shape.dims())
         ))
-    })?;
-    Ok(shape)
+    })
+}
+
+/// numpy's `AxisError`, for an axis that an array with `ndim` dimensions doesn't have.
+pub fn axis_error(axis: &Bound<'_, PyAny>, ndim: usize) -> PyResult<PyErr> {
+    let numpy = axis.py().import("numpy")?;
+    // numpy 2 has it only here, and numpy before 1.25 only in the main module
+    let module = match numpy.getattr_opt("exceptions")? {
+        Some(exceptions) => exceptions,
+        None => numpy.into_any(),
+    };
+    let error = module.getattr("AxisError")?.call1((axis, ndim))?;
+    Ok(PyErr::from_value(error))
 }
 
 /// A shape as Python prints a tuple.

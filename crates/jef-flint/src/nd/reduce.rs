@@ -518,14 +518,17 @@ fn empty<T>() -> FlintVec<T> {
 }
 
 /// Reduce along some axes. `None` if they aren't axes of the view, each at most
-/// once. If there are no elements along them, every result is `none`; without that,
-/// `None` again, unless there are no results either.
+/// once. If they have no elements, every result is `none`. Without that it is `None`
+/// again, as in numpy also if there are no results.
 fn reduce_axes<T: Reducible, R: Reduction<T>>(
     view: FlintNDView<'_, T>,
     axes: &[usize],
     none: Option<Flint<T>>,
 ) -> Option<FlintNDVec<T>> {
     let shape = view.shape().reduced(axes, false)?;
+    if count(view.shape(), axes)? == 0 {
+        return FlintNDVec::full(none?, shape.dims());
+    }
     let mut data = FlintVec {
         lb: Vec::with_capacity(shape.size()),
         ub: Vec::with_capacity(shape.size()),
@@ -539,7 +542,6 @@ fn reduce_axes<T: Reducible, R: Reduction<T>>(
         last_is_reduced,
     } = view.layout().split(axes);
     match reduced.shape().size() {
-        0 => return FlintNDVec::full(none?, shape.dims()),
         1 => data = view.to_nd_vec().data,
         // Elements that are next to each other are reduced to one, or belong to
         // results that are next to each other. The strides must not decide it, or a
@@ -1016,7 +1018,7 @@ mod test {
                     let (sum, prod) = (a.sum_axes(axes).unwrap(), a.prod_axes(axes).unwrap());
                     let mean = a.mean_axes(axes).unwrap();
                     let (min, max) = (a.min_axes(axes), a.max_axes(axes));
-                    let of_none = shape.size() > 0 && a.size() == 0;
+                    let of_none = axes.iter().any(|&axis| dims[axis] == 0);
                     assert_eq!((of_none, of_none), (min.is_none(), max.is_none()));
                     for result in [&sum, &prod, &mean].into_iter().chain(&min).chain(&max) {
                         assert_eq!(shape, result.shape(), "{what}");

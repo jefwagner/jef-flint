@@ -257,8 +257,8 @@ pub trait FlintND<T: Copy> {
     /// The minima along `axes`, with the shape that [`Shape::reduced`] gives. See
     /// [`min`](Self::min).
     ///
-    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if there
-    /// are no elements to take a minimum of.
+    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if one
+    /// of them has length 0.
     fn min_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
     where
         T: Reducible,
@@ -281,8 +281,8 @@ pub trait FlintND<T: Copy> {
     /// The maxima along `axes`, with the shape that [`Shape::reduced`] gives. See
     /// [`max`](Self::max).
     ///
-    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if there
-    /// are no elements to take a maximum of.
+    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if one
+    /// of them has length 0.
     fn max_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
     where
         T: Reducible,
