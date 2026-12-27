@@ -76,8 +76,11 @@ pub trait FlintND<T: Copy> {
 
     /// `==` for each element, in row-major order: true if its interval overlaps the other.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn eq_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where
@@ -88,8 +91,11 @@ pub trait FlintND<T: Copy> {
 
     /// `!=` for each element, in row-major order: true if its interval does not overlap the other, or either is NaN.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn ne_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where
@@ -100,8 +106,11 @@ pub trait FlintND<T: Copy> {
 
     /// `<` for each element, in row-major order: true if its interval is entirely below the other.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn lt_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where
@@ -112,8 +121,11 @@ pub trait FlintND<T: Copy> {
 
     /// `<=` for each element, in row-major order: true if its interval is below or overlaps the other.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn le_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where
@@ -124,8 +136,11 @@ pub trait FlintND<T: Copy> {
 
     /// `>` for each element, in row-major order: true if its interval is entirely above the other.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn gt_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where
@@ -136,8 +151,11 @@ pub trait FlintND<T: Copy> {
 
     /// `>=` for each element, in row-major order: true if its interval is above or overlaps the other.
     ///
+    /// `other` is broadcast by numpy's rule, and the result has the shape that
+    /// [`Shape::broadcast`] gives.
+    ///
     /// # Panics
-    /// Panics if `other` is an array of another shape.
+    /// Panics if the shapes don't fit together.
     #[track_caller]
     fn ge_intervals<'a>(&self, other: impl Into<Operand<'a, T>>) -> Vec<bool>
     where

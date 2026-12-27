@@ -3,9 +3,11 @@
 //! numpy is reached by calling it from here and through Python's buffer
 //! protocol, never through its C API, so one wheel works with numpy 1 and 2.
 
-use jef_flint::{Flint, FlintNDVec, MAX_DIMS};
+use std::hint::black_box;
+
+use jef_flint::{Flint, FlintNDVec, MAX_DIMS, Shape};
 use pyo3::buffer::{Element, PyBuffer};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyByteArray, PyTuple, PyType};
@@ -151,7 +153,7 @@ pub fn array_from_bounds(
     }
     // float32 to float64 is exact
     let (lb, ub) = (elements(lb, "float64")?, elements(ub, "float64")?);
-    if jef_flint::Shape::new(&shape).is_none() {
+    if Shape::new(&shape).is_none() {
         return Err(shape_too_big(&shape));
     }
     FlintNDVec::from_bounds(lb, ub, &shape).ok_or_else(|| {
@@ -188,6 +190,37 @@ pub fn check_same_shape(a: &[usize], b: &[usize]) -> PyResult<()> {
         shape_text(a),
         shape_text(b)
     )))
+}
+
+/// The shape of a result for two arrays, by numpy's broadcasting rule.
+///
+/// Raises `ValueError` if the shapes don't fit together, and `MemoryError` if
+/// there isn't enough memory for the result.
+pub fn broadcast_shape(a: Shape, b: Shape) -> PyResult<Shape> {
+    if a == b {
+        return Ok(a);
+    }
+    let shape = a.broadcast(b).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "the shapes don't fit together: {} and {}",
+            shape_text(a.dims()),
+            shape_text(b.dims())
+        ))
+    })?;
+    // Two small arrays can give a huge one, and the core would abort the whole
+    // process if it couldn't get the memory. It needs at most two bounds for each
+    // element of the result and of two repeated operands. `black_box` keeps the
+    // compiler from leaving out an allocation that isn't used.
+    let mut memory = Vec::<[f64; 6]>::new();
+    let result = memory.try_reserve_exact(shape.size());
+    black_box(&memory);
+    result.map_err(|_| {
+        PyMemoryError::new_err(format!(
+            "not enough memory for an array of shape {}",
+            shape_text(shape.dims())
+        ))
+    })?;
+    Ok(shape)
 }
 
 /// A shape as Python prints a tuple.

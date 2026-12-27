@@ -1,12 +1,12 @@
-//! Arithmetic on n-dimensional arrays: elementwise, for two operands of the
-//! same shape or for one operand and a scalar.
+//! Arithmetic on n-dimensional arrays: elementwise, for two operands whose
+//! shapes fit together by numpy's rule or for one operand and a scalar.
 //!
 //! The work is done by the operators of the flat types. Those cut off a longer
-//! right side without a warning, so the shapes are checked here first.
+//! right side without a warning, so the shapes are made the same here first.
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use super::view::assert_same_shape;
+use super::view::{assert_same_shape, broadcast};
 use super::{FlintND, FlintNDArray, FlintNDVec, FlintNDView};
 use crate::Flint;
 
@@ -16,17 +16,17 @@ macro_rules! impl_nd_op {
 
         impl $Op<FlintNDView<'_, $T>> for FlintNDView<'_, $T> {
             type Output = FlintNDVec<$T>;
-            /// Elementwise.
+            /// Elementwise, with numpy's broadcasting: see
+            /// [`Shape::broadcast`](super::Shape::broadcast).
             ///
             /// # Panics
-            /// Panics if the shapes differ.
+            /// Panics if the shapes don't fit together.
             #[track_caller]
             fn $op(self, rhs: FlintNDView<'_, $T>) -> FlintNDVec<$T> {
-                assert_same_shape(self.shape(), rhs.shape());
-                let data = self.with_flat(|a| rhs.with_flat(|b| $Op::$op(a, b)));
+                let (a, b) = broadcast(self, rhs);
                 FlintNDVec {
-                    data,
-                    shape: self.shape(),
+                    data: a.with_flat(|a| b.with_flat(|b| $Op::$op(a, b))),
+                    shape: a.shape(),
                 }
             }
         }
@@ -55,26 +55,46 @@ macro_rules! impl_nd_op {
 
         // ---- The owned types ----
 
-        impl_nd_op!(owned $T, $Op, $op, FlintNDVec, FlintNDVec<$T>);
-        impl_nd_op!(owned $T, $Op, $op, FlintNDArray, FlintNDArray<$T, N>, const N: usize);
-    };
-    (owned $T:ty, $Op:ident, $op:ident, $Name:ident, $Owned:ty $(, $($param:tt)*)?) => {
-        impl$(<$($param)*>)? $Op for $Owned {
+        impl $Op for FlintNDVec<$T> {
             type Output = Self;
-            /// Elementwise.
+            /// Elementwise, with numpy's broadcasting: see
+            /// [`Shape::broadcast`](super::Shape::broadcast).
             ///
             /// # Panics
-            /// Panics if the shapes differ.
+            /// Panics if the shapes don't fit together.
             #[track_caller]
             fn $op(self, rhs: Self) -> Self {
-                assert_same_shape(self.shape, rhs.shape);
-                $Name {
+                if self.shape != rhs.shape {
+                    return $Op::$op(self.view(), rhs.view());
+                }
+                FlintNDVec {
                     data: $Op::$op(self.data, rhs.data),
                     shape: self.shape,
                 }
             }
         }
 
+        impl<const N: usize> $Op for FlintNDArray<$T, N> {
+            type Output = Self;
+            /// Elementwise. Both need the same shape, because the result has
+            /// `N` elements too; the operators of the views do broadcasting.
+            ///
+            /// # Panics
+            /// Panics if the shapes differ.
+            #[track_caller]
+            fn $op(self, rhs: Self) -> Self {
+                assert_same_shape(self.shape, rhs.shape);
+                FlintNDArray {
+                    data: $Op::$op(self.data, rhs.data),
+                    shape: self.shape,
+                }
+            }
+        }
+
+        impl_nd_op!(owned $T, $Op, $op, FlintNDVec, FlintNDVec<$T>);
+        impl_nd_op!(owned $T, $Op, $op, FlintNDArray, FlintNDArray<$T, N>, const N: usize);
+    };
+    (owned $T:ty, $Op:ident, $op:ident, $Name:ident, $Owned:ty $(, $($param:tt)*)?) => {
         impl$(<$($param)*>)? $Op<Flint<$T>> for $Owned {
             type Output = Self;
             /// Elementwise, with the same scalar for every element.
@@ -147,6 +167,7 @@ impl_nd_arith!(f64);
 #[cfg(test)]
 mod test {
     use super::super::AxisIndex;
+    use super::super::shape::test_broadcast::{FITS, indices, source};
     use super::*;
 
     macro_rules! arith_tests {
@@ -215,6 +236,24 @@ mod test {
                                 let e = by_scalar(shape, |i| $Op::$op(case(k), case(i)));
                                 check(e.view(), $Op::$op(case(k), a.view()).view());
                                 check(e.view(), $Op::$op(case(k), a.clone()).view());
+                            }
+                        }
+                        // shapes that differ, also of transposed views
+                        for (sa, sb, shape) in FITS {
+                            for k in 0..M {
+                                let (a, b) = (vec(sa, 0), vec(sb, k));
+                                let at = |v: &FlintNDVec<$T>, s, i| v.get(&source(i, s)).unwrap();
+                                let all = indices(shape);
+                                let f =
+                                    |i: usize| $Op::$op(at(&a, sa, &all[i]), at(&b, sb, &all[i]));
+                                let e = by_scalar(shape, f);
+                                check(e.view(), $Op::$op(a.view(), b.view()).view());
+                                check(e.view(), $Op::$op(a.clone(), b.clone()).view());
+                                let ta = a.view().transpose().to_nd_vec();
+                                check(e.view(), $Op::$op(ta.view().transpose(), b.view()).view());
+                                let f =
+                                    |i: usize| $Op::$op(at(&b, sb, &all[i]), at(&a, sa, &all[i]));
+                                check(by_scalar(shape, f).view(), $Op::$op(b, a).view());
                             }
                         }
                         // the fixed-size type; 35 elements hold every case
@@ -300,15 +339,15 @@ mod test {
                 }
 
                 #[test]
-                #[should_panic(expected = "the shapes differ: [2, 3] and [3, 2]")]
+                #[should_panic(expected = "the shapes don't fit together: [2, 3] and [3, 2]")]
                 fn test_views_of_different_shape() {
                     let _ = vec(&[2, 3], 0).view() + vec(&[3, 2], 0).view();
                 }
 
                 #[test]
-                #[should_panic(expected = "the shapes differ: [2, 3] and [3]")]
-                fn test_no_broadcasting() {
-                    let _ = vec(&[2, 3], 0) * vec(&[3], 0);
+                #[should_panic(expected = "the shapes don't fit together: [2, 3] and [2]")]
+                fn test_vecs_of_different_shape() {
+                    let _ = vec(&[2, 3], 0) * vec(&[2], 0);
                 }
 
                 #[test]
@@ -316,6 +355,15 @@ mod test {
                 fn test_fixed_size_arrays_of_different_shape() {
                     let a = FlintNDArray::<$T, 4>::full(case(0), &[4]).unwrap();
                     let _ = a - a.reshape(&[2, 2]).unwrap();
+                }
+
+                #[test]
+                #[should_panic(expected = "the shapes differ: [4] and [1, 4]")]
+                fn test_fixed_size_arrays_do_not_broadcast() {
+                    let a = FlintNDArray::<$T, 4>::full(case(0), &[4]).unwrap();
+                    let b = a.reshape(&[1, 4]).unwrap();
+                    check((a.view() + b.view()).view(), (b + b).view());
+                    let _ = a + b;
                 }
             }
         };

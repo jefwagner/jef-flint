@@ -6,7 +6,7 @@
 
 use num_traits::Float;
 
-use super::view::assert_same_shape;
+use super::view::broadcast;
 use super::{FlintND, FlintNDArray, FlintNDVec, FlintNDView};
 use crate::{Flint, FlintView};
 
@@ -16,7 +16,7 @@ use crate::{Flint, FlintView};
 /// rarely has to be written out.
 #[derive(Debug, Copy, Clone)]
 pub enum Operand<'a, T> {
-    /// Compare with the element at the same index.
+    /// Compare with the element at the same index, after broadcasting.
     View(FlintNDView<'a, T>),
     /// Compare every element with this scalar.
     Scalar(Flint<T>),
@@ -62,7 +62,7 @@ pub(super) fn compare<T: Float>(
     match b {
         Operand::Scalar(b) => a.with_flat(|a| flints(a).map(|a| f(a, b)).collect()),
         Operand::View(b) => {
-            assert_same_shape(a.shape(), b.shape());
+            let (a, b) = broadcast(a, b);
             a.with_flat(|a| {
                 b.with_flat(|b| flints(a).zip(flints(b)).map(|(a, b)| f(a, b)).collect())
             })
@@ -73,6 +73,7 @@ pub(super) fn compare<T: Float>(
 #[cfg(test)]
 mod test {
     use super::super::AxisIndex;
+    use super::super::shape::test_broadcast::{FITS, indices, source};
     use super::*;
 
     macro_rules! cmp_tests {
@@ -127,6 +128,21 @@ mod test {
                             assert_eq!(&e[..], last.unwrap().$method(case(k)));
                         }
                         assert!(any);
+                        for (sa, sb, shape) in FITS {
+                            for k in 0..M {
+                                let array = |shape: &[usize], shift| {
+                                    let size = shape.iter().product();
+                                    let flints: Vec<_> = (0..size).map(|i| case(i + shift)).collect();
+                                    FlintNDVec::<$T>::from_values(&flints, shape).unwrap()
+                                };
+                                let (a, b) = (array(sa, 0), array(sb, k));
+                                let pairs = indices(shape).into_iter().map(|i| {
+                                    (a.get(&source(&i, sa)).unwrap(), b.get(&source(&i, sb)).unwrap())
+                                });
+                                let (e, r): (Vec<_>, Vec<_>) = pairs.map(|(x, y)| (x $op y, y $op x)).unzip();
+                                assert_eq!((e, r), (a.$method(&b), b.$method(&a)));
+                            }
+                        }
                     };
                 }
 
@@ -185,7 +201,7 @@ mod test {
                 }
 
                 #[test]
-                #[should_panic(expected = "the shapes differ: [4, 5] and [5, 4]")]
+                #[should_panic(expected = "the shapes don't fit together: [4, 5] and [5, 4]")]
                 fn test_compare_different_shape() {
                     let a = vec(0);
                     a.eq_intervals(a.view().transpose());

@@ -4,7 +4,7 @@
 //! The methods themselves are in the trait [`FlintND`](super::FlintND), written
 //! by the macros here.
 
-use super::view::assert_same_shape;
+use super::view::broadcast;
 use super::{FlintND, FlintNDVec, FlintNDView, Operand};
 use crate::math_lib::MathLib;
 use crate::{Flint, FlintVec, FlintView};
@@ -41,7 +41,7 @@ pub(super) fn map_pairs<T: MathLib>(
     match b {
         Operand::Scalar(b) => map(a, |a| f(a, b)),
         Operand::View(b) => {
-            assert_same_shape(a.shape(), b.shape());
+            let (a, b) = broadcast(a, b);
             let data = a.with_flat(|a| {
                 b.with_flat(|b| collect(flints(a).zip(flints(b)).map(|(a, b)| f(a, b))))
             });
@@ -72,8 +72,9 @@ macro_rules! binary_functions {
     ($($name:ident $reversed:ident)*) => {$(
         #[doc = concat!(
             "[`Flint::", stringify!($name), "`] of each element, and the element at the same ",
-            "index of `other` or the same scalar.\n\n",
-            "# Panics\nPanics if the shapes differ.",
+            "index of `other` or the same scalar. Arrays are broadcast by numpy's rule: ",
+            "see [`Shape::broadcast`].\n\n",
+            "# Panics\nPanics if the shapes don't fit together.",
         )]
         #[track_caller]
         fn $name<'a>(&self, other: impl Into<Operand<'a, T>>) -> FlintNDVec<T>
@@ -100,6 +101,7 @@ pub(super) use {binary_functions, unary_functions};
 
 #[cfg(test)]
 mod test {
+    use super::super::shape::test_broadcast::{FITS, source};
     use super::super::{AxisIndex, FlintNDArray, Shape};
     use super::*;
 
@@ -192,6 +194,16 @@ mod test {
                                 check(&a.$reversed(s), a.shape(), |i| s.$name2(x(i)));
                             }
                         });
+                        for (sa, sb, shape) in FITS {
+                            for shift in 0..CASES.len() {
+                                let (a, b) = (vec(sa, 0), vec(sb, shift));
+                                let x = |i: &[usize]| a.get(&source(i, sa)).unwrap();
+                                let y = |i: &[usize]| b.get(&source(i, sb)).unwrap();
+                                let shape = Shape::new(shape).unwrap();
+                                check(&a.$name2(&b), shape, |i| x(i).$name2(y(i)));
+                                check(&b.$name2(&a), shape, |i| y(i).$name2(x(i)));
+                            }
+                        }
                     }
                 )*
 
@@ -207,9 +219,9 @@ mod test {
                 }
 
                 #[test]
-                #[should_panic(expected = "the shapes differ: [2, 3] and [3]")]
+                #[should_panic(expected = "the shapes don't fit together: [2, 3] and [2]")]
                 fn test_different_shapes() {
-                    let _ = vec(&[2, 3], 0).atan2(&vec(&[3], 0));
+                    let _ = vec(&[2, 3], 0).atan2(&vec(&[2], 0));
                 }
             }
         };

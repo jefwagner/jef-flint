@@ -82,6 +82,16 @@ impl<'a, T: Copy> FlintNDView<'a, T> {
         FlintNDView { layout, ..self }
     }
 
+    /// A view of a larger shape that repeats the elements of this one, without
+    /// copying, by the rule of [`Shape::broadcast`]. The stride along a repeated
+    /// axis is 0.
+    ///
+    /// Gives `None` if the shape is not valid or this one doesn't fit into it.
+    pub fn broadcast_to(self, shape: &[usize]) -> Option<Self> {
+        let layout = self.layout.broadcast_to(Shape::new(shape)?)?;
+        Some(FlintNDView { layout, ..self })
+    }
+
     /// The elements as a flat view, if they are next to each other in row-major
     /// order.
     pub fn as_flat(&self) -> Option<FlintView<'a, T>> {
@@ -180,14 +190,18 @@ impl<'a, T: Copy> FlintNDViewMut<'a, T> {
         }
     }
 
-    /// Copy the elements of `source`, which must have the same shape.
+    /// Copy the elements of `source`, repeating them if it is smaller.
     ///
     /// # Panics
-    /// Panics if the shapes differ.
+    /// Panics if `source` doesn't fit, by the rule of
+    /// [`Shape::can_be_assigned_to`].
     #[track_caller]
     pub fn assign(&mut self, source: FlintNDView<'_, T>) {
-        assert_same_shape(self.layout.shape(), source.layout.shape());
-        for (to, from) in self.layout.positions().zip(source.layout.positions()) {
+        let (to, from) = (self.layout.shape(), source.layout.shape());
+        let Some(layout) = source.layout.to_assign(to) else {
+            panic!("can't assign an array of shape {from:?} to the shape {to:?}");
+        };
+        for (to, from) in self.layout.positions().zip(layout.positions()) {
             self.lb[to] = source.lb[from];
             self.ub[to] = source.ub[from];
         }
@@ -204,6 +218,29 @@ impl<T: Copy> FlintND<T> for FlintNDViewMut<'_, T> {
     }
 }
 
+/// Two views with the same shape, after repeating the elements of each as
+/// needed. Panics if their shapes don't fit.
+#[track_caller]
+pub(super) fn broadcast<'a, 'b, T: Copy>(
+    a: FlintNDView<'a, T>,
+    b: FlintNDView<'b, T>,
+) -> (FlintNDView<'a, T>, FlintNDView<'b, T>) {
+    if a.shape() == b.shape() {
+        return (a, b);
+    }
+    let fit = a.shape().broadcast(b.shape()).and_then(|shape| {
+        let (a, b) = (a.broadcast_to(shape.dims()), b.broadcast_to(shape.dims()));
+        a.zip(b)
+    });
+    fit.unwrap_or_else(|| {
+        panic!(
+            "the shapes don't fit together: {:?} and {:?}",
+            a.shape(),
+            b.shape()
+        )
+    })
+}
+
 /// Panics if the shapes differ.
 #[track_caller]
 pub(super) fn assert_same_shape(a: Shape, b: Shape) {
@@ -213,6 +250,7 @@ pub(super) fn assert_same_shape(a: Shape, b: Shape) {
 #[cfg(test)]
 mod test {
     use super::super::FlintNDArray;
+    use super::super::shape::test_broadcast::{FITS, indices, source};
     use super::*;
 
     const ALL: AxisIndex = AxisIndex::All;
@@ -417,7 +455,88 @@ mod test {
                 }
 
                 #[test]
-                #[should_panic(expected = "the shapes differ: [2, 3] and [3, 2]")]
+                fn test_broadcast_to() {
+                    for (a, b, result) in FITS {
+                        for dims in [a, b] {
+                            // the second is a transposed view with the same shape
+                            let reversed: Vec<_> = dims.iter().rev().copied().collect();
+                            let (plain, other) = (counting(dims), counting(&reversed));
+                            for from in [plain.view(), other.view().transpose()] {
+                                let to = from.broadcast_to(result).unwrap();
+                                assert_eq!(result, to.shape().dims());
+                                let copy = to.to_nd_vec();
+                                for i in indices(result) {
+                                    let e = from.get(&source(&i, dims)).unwrap();
+                                    let bounds = |f: Flint<$T>| (f.lb, f.ub);
+                                    assert_eq!(bounds(e), bounds(to.get(&i).unwrap()));
+                                    assert_eq!(bounds(e), bounds(copy.get(&i).unwrap()));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                #[test]
+                fn test_broadcast_to_a_shape_that_does_not_fit() {
+                    let a = counting(&[2, 1]);
+                    for dims in [
+                        &[][..],
+                        &[2],
+                        &[1, 1],
+                        &[1, 3],
+                        &[3, 2],
+                        &[2, 2, 0, 1],
+                        &[2; 9],
+                    ] {
+                        assert!(a.view().broadcast_to(dims).is_none(), "{dims:?}");
+                    }
+                }
+
+                #[test]
+                fn test_repeated_view_is_not_flat() {
+                    let a = counting(&[3]);
+                    let v = a.view().broadcast_to(&[2, 3]).unwrap();
+                    assert_eq!(&[0, 1], v.strides());
+                    assert!(v.as_flat().is_none());
+                    // one row of it is
+                    let row = v.slice(&[AxisIndex::At(1)]).unwrap();
+                    assert_eq!(&[0.0, 1.0, 2.0], row.as_flat().unwrap().lb);
+                    let back = v.transpose().slice(&[part(2, -2, 2)]).unwrap();
+                    assert_eq!(vec![2, 2, 0, 0], lower(&back.to_nd_vec()));
+                }
+
+                #[test]
+                fn test_assign_repeats_the_source() {
+                    let zeros = FlintNDVec::<$T>::full(0.into(), &[2, 3]).unwrap();
+                    for (dims, expected) in [
+                        (&[][..], [0, 0, 0, 0, 0, 0]),
+                        (&[3], [0, 1, 2, 0, 1, 2]),
+                        (&[2, 1], [0, 0, 0, 1, 1, 1]),
+                        (&[1, 1, 3], [0, 1, 2, 0, 1, 2]),
+                        (&[1, 2, 3], [0, 1, 2, 3, 4, 5]),
+                    ] {
+                        let mut a = zeros.clone();
+                        a.view_mut().assign(counting(dims).view());
+                        assert_eq!(expected, lower(&a)[..]);
+                    }
+                    let mut a = counting(&[2, 3]);
+                    let mut target = a.view_mut();
+                    let mut target = target.slice_mut(&[ALL, part(2, -2, 2)]).unwrap();
+                    target.assign(counting(&[2]).view());
+                    assert_eq!(vec![1, 1, 0, 1, 4, 0], lower(&a));
+                }
+
+                #[test]
+                #[should_panic(expected = "can't assign an array of shape [2, 3] to the shape [3]")]
+                fn test_assign_does_not_repeat_the_target() {
+                    let a = counting(&[2, 3]);
+                    counting(&[3]).view_mut().assign(a.view());
+                }
+
+                #[test]
+                #[should_panic(
+                    expected = "can't assign an array of shape [3, 2] to the shape [2, 3]"
+                )]
                 fn test_assign_different_shape() {
                     let a = counting(&[2, 3]);
                     a.clone().view_mut().assign(a.view().transpose());

@@ -120,14 +120,14 @@ impl Arithmetic {
     }
 }
 
-/// `a op b`. Raises `ValueError` if both are arrays and their shapes differ.
+/// `a op b`. Raises the errors of [`numpy::broadcast_shape`] for two arrays.
 fn arithmetic(op: Arithmetic, a: Operand, b: Operand) -> PyResult<Operand> {
     let array = match (a, b) {
         (Operand::Scalar(a), Operand::Scalar(b)) => return Ok(Operand::Scalar(op.apply(a, b))),
         (Operand::Array(a), Operand::Scalar(b)) => op.apply(a.view(), b),
         (Operand::Scalar(a), Operand::Array(b)) => op.apply(a, b.view()),
         (Operand::Array(a), Operand::Array(b)) => {
-            numpy::check_same_shape(a.shape().dims(), b.shape().dims())?;
+            numpy::broadcast_shape(a.shape(), b.shape())?;
             op.apply(a.view(), b.view())
         }
     };
@@ -172,8 +172,8 @@ impl Binary {
     }
 }
 
-/// `function(a, b)`. Raises `ValueError` if both are arrays and their shapes
-/// differ.
+/// `function(a, b)`. Raises the errors of [`numpy::broadcast_shape`] for two
+/// arrays.
 pub fn elementwise(function: Binary, a: Operand, b: Operand) -> PyResult<Operand> {
     let (a, b) = match (&a, &b) {
         (Operand::Scalar(a), Operand::Scalar(b)) => {
@@ -194,7 +194,7 @@ pub fn elementwise(function: Binary, a: Operand, b: Operand) -> PyResult<Operand
         }
         (Operand::Array(a), Operand::Scalar(b)) => (a, CoreOperand::Scalar(*b)),
         (Operand::Array(a), Operand::Array(b)) => {
-            numpy::check_same_shape(a.shape().dims(), b.shape().dims())?;
+            numpy::broadcast_shape(a.shape(), b.shape())?;
             (a, CoreOperand::View(b.view()))
         }
     };
@@ -236,15 +236,22 @@ pub fn compare<'py>(
     let Some(b) = Operand::new(b)? else {
         return Ok(py.NotImplemented().into_bound(py));
     };
+    let shape;
     let (op, a, b) = match (&a, &b) {
         (Operand::Scalar(a), Operand::Scalar(b)) => {
             let result = compare_flints(op, *a, *b);
             return Ok(PyBool::new(py, result).to_owned().into_any());
         }
-        (Operand::Array(a), Operand::Scalar(b)) => (op, a, CoreOperand::Scalar(*b)),
-        (Operand::Scalar(a), Operand::Array(b)) => (mirrored(op), b, CoreOperand::Scalar(*a)),
+        (Operand::Array(a), Operand::Scalar(b)) => {
+            shape = a.shape();
+            (op, a, CoreOperand::Scalar(*b))
+        }
+        (Operand::Scalar(a), Operand::Array(b)) => {
+            shape = b.shape();
+            (mirrored(op), b, CoreOperand::Scalar(*a))
+        }
         (Operand::Array(a), Operand::Array(b)) => {
-            numpy::check_same_shape(a.shape().dims(), b.shape().dims())?;
+            shape = numpy::broadcast_shape(a.shape(), b.shape())?;
             (op, a, CoreOperand::View(b.view()))
         }
     };
@@ -256,10 +263,10 @@ pub fn compare<'py>(
         CompareOp::Gt => a.gt_intervals(b),
         CompareOp::Ge => a.ge_intervals(b),
     };
-    numpy::bool_array(py, &values, a.shape().dims())
+    numpy::bool_array(py, &values, shape.dims())
 }
 
-fn compare_flints(op: CompareOp, a: Flint<f64>, b: Flint<f64>) -> bool {
+pub fn compare_flints(op: CompareOp, a: Flint<f64>, b: Flint<f64>) -> bool {
     match a.partial_cmp(&b) {
         Some(ordering) => op.matches(ordering),
         // A NaN bound: only `!=` is true.

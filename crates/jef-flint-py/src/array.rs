@@ -22,9 +22,9 @@ const MAX_PRINTED: usize = 100;
 /// each number, with `flint_array.from_list([1, 0.5])`, or with
 /// `flint_array.from_bounds(lb, ub)`.
 ///
-/// Arithmetic and comparison are elementwise, for an array of the same shape or
-/// a single number; there is no broadcasting. Slices are copies: assigning to
-/// one does not change the array it came from.
+/// Arithmetic and comparison are elementwise, with numpy's broadcasting. Slices
+/// are copies: assigning to one does not change the array it came from. `a += b`
+/// makes a new array too, which is bigger if `b` is.
 #[pyclass(name = "flint_array", module = "jef_flint", frozen)]
 // Every write goes through `Arc::make_mut`, so whoever else holds the `Arc`,
 // such as an exported numpy array, never sees a change. The lock is never held
@@ -359,7 +359,15 @@ impl PyFlintArray {
         let mut data = self.lock();
         if let Operand::Array(value) = &value {
             let target = data.view().slice(&index.axes).ok_or_else(outside)?;
-            numpy::check_same_shape(target.shape().dims(), value.shape().dims())?;
+            let (from, to) = (value.shape(), target.shape());
+            // one element takes no array with axes, not even of length 1
+            if !from.can_be_assigned_to(to) || (index.is_element && from.ndim() > 0) {
+                return Err(PyValueError::new_err(format!(
+                    "can't assign an array of shape {} to the shape {}",
+                    numpy::shape_text(from.dims()),
+                    numpy::shape_text(to.dims())
+                )));
+            }
         }
         // copies the data if an export, or `value`, shares it
         let mut target = Arc::make_mut(&mut data).view_mut();
