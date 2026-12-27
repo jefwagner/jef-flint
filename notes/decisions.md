@@ -66,3 +66,14 @@ Decided by jef later:
     makes a new array, so `a` gets the bigger shape where numpy raises an error, and
     lists are no operands. `from_bounds` needs equal shapes, because a mismatch there is
     likely a mistake. Details: `notes/nd-arrays.md`.
+19. **`sum` tracks its rounding errors** (2026-12-27). It calculates what each addition
+    lost, adds that up rounded outward, and rounds the result once. So it contains the
+    exact sum and stays a few ULP wide, where a million `+` give a million ULP. Rejected:
+    adding in pairs, which is faster but gets wide when the numbers cancel. `f32` is
+    added up in `f64`. Why it works, and where it stops: `notes/summation.md`.
+20. **The other reductions** (2026-12-27). `mean` is `sum / n`, and `prod` uses the normal
+    multiplication. `min` is `[smallest lb, smallest ub]`, the interval of the true
+    minimum, which needn't be one of the elements. For no elements `sum` is 0, `prod` 1
+    and `mean` `[-inf, inf]`, like 0/0 in decision 16, while `min` and `max` raise.
+    Python has them as methods only: `from jef_flint import *` must not replace `sum`,
+    `min` and `max`. `np.sum(a)` works, because numpy calls the method.

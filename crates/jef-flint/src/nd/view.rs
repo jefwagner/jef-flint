@@ -55,6 +55,20 @@ impl<'a, T: Copy> FlintNDView<'a, T> {
         self.layout.offset()
     }
 
+    pub(super) fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Other elements in the same slices of bounds.
+    pub(super) fn with_layout(&self, layout: Layout) -> Self {
+        FlintNDView { layout, ..*self }
+    }
+
+    /// The elements in row-major order.
+    pub(super) fn elements(self) -> impl Iterator<Item = Flint<T>> {
+        self.layout.positions().map(move |p| self.at(p))
+    }
+
     /// One element; `FlintND::get` for all the types.
     pub(super) fn element(&self, index: &[usize]) -> Option<Flint<T>> {
         self.layout.position(index).map(|p| self.at(p))

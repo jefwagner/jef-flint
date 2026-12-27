@@ -76,6 +76,29 @@ impl Shape {
         Shape::new(&dims[..long.ndim])
     }
 
+    /// The shape without some of its axes, or with length 1 there if `keep_axes`:
+    /// that of a sum or another reduction along `axes`.
+    ///
+    /// Gives `None` if one of `axes` isn't an axis of this shape, or is repeated.
+    pub fn reduced(self, axes: &[usize], keep_axes: bool) -> Option<Shape> {
+        let mut is_reduced = [false; MAX_DIMS];
+        for &axis in axes {
+            if axis >= self.ndim || is_reduced[axis] {
+                return None;
+            }
+            is_reduced[axis] = true;
+        }
+        let mut dims = Vec::with_capacity(self.ndim);
+        for (&dim, is_reduced) in self.dims().iter().zip(is_reduced) {
+            if !is_reduced {
+                dims.push(dim);
+            } else if keep_axes {
+                dims.push(1);
+            }
+        }
+        Shape::new(&dims)
+    }
+
     /// True if an array of this shape can be assigned to a part of an array that
     /// has the shape `target`.
     ///
@@ -257,6 +280,63 @@ impl Layout {
             .broadcast_to(target)
     }
 
+    /// The layout of one row of `len` elements, the first at position `start`.
+    pub(super) fn row(start: usize, len: usize, stride: isize) -> Self {
+        let mut row = Layout {
+            shape: Shape {
+                ndim: 1,
+                dims: [0; MAX_DIMS],
+            },
+            strides: [0; MAX_DIMS],
+            offset: start,
+        };
+        row.shape.dims[0] = len;
+        row.strides[0] = stride;
+        row
+    }
+
+    /// The same layout with its first element at another position.
+    pub(super) fn at(&self, offset: usize) -> Self {
+        Layout { offset, ..*self }
+    }
+
+    /// Divide the axes into those in `axes` and the others. The two layouts have the
+    /// same elements in the same order, but can have fewer axes.
+    pub(super) fn split(&self, axes: &[usize]) -> Split {
+        let none = Layout::row(self.offset, 0, 0);
+        let (mut kept, mut reduced) = (none, none);
+        (kept.shape.ndim, reduced.shape.ndim) = (0, 0);
+        let mut last_is_reduced = false;
+        for (axis, (&dim, &stride)) in self.shape.dims().iter().zip(self.strides()).enumerate() {
+            if dim == 1 {
+                continue;
+            }
+            last_is_reduced = axes.contains(&axis);
+            let part = if last_is_reduced {
+                &mut reduced
+            } else {
+                &mut kept
+            };
+            // Two axes that continue each other become one, for longer rows. The
+            // order of the elements stays the same.
+            if let Some(last) = part.shape.ndim.checked_sub(1)
+                && part.strides[last] == dim as isize * stride
+            {
+                part.shape.dims[last] *= dim;
+                part.strides[last] = stride;
+                continue;
+            }
+            part.shape.dims[part.shape.ndim] = dim;
+            part.strides[part.shape.ndim] = stride;
+            part.shape.ndim += 1;
+        }
+        Split {
+            kept,
+            reduced,
+            last_is_reduced,
+        }
+    }
+
     /// True if the elements are next to each other, in row-major order.
     pub(super) fn is_contiguous(&self) -> bool {
         let mut expected = 1;
@@ -296,6 +376,17 @@ impl Layout {
             left: self.shape.size(),
         }
     }
+}
+
+/// The layout of an array that is reduced along some axes, in two parts.
+///
+/// Each position in `kept` is that of one result. `reduced`, moved there with
+/// [`Layout::at`], has the elements that are reduced to it.
+pub(super) struct Split {
+    pub(super) kept: Layout,
+    pub(super) reduced: Layout,
+    /// Whether the last axis that is longer than 1 is one of the reduced.
+    pub(super) last_is_reduced: bool,
 }
 
 /// True if a slice stays inside an axis of length `dim`.
@@ -355,7 +446,8 @@ pub(super) struct Rows {
     pub(super) starts: Positions,
     /// The number of elements in a row.
     pub(super) len: usize,
-    stride: isize,
+    /// The distance between neighbours in a row.
+    pub(super) stride: isize,
 }
 
 impl Rows {

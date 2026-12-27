@@ -23,14 +23,15 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (468 tests). Its `+ - * /` contain the exact result, also
+core crate works (497 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy and with
-numpy's broadcasting (674 tests). Nothing is released. Next: `sum` and other reductions,
-or indexing with masks and integer arrays; both are in `backlog.md`.
+numpy's broadcasting, and `sum`, `prod`, `mean`, `min` and `max` (700 tests). Nothing is
+released. Next: indexing with masks and integer arrays, or `dot` and `@`; both are in
+`backlog.md`.
 
 ## System layout
 
@@ -47,13 +48,15 @@ or indexing with masks and integer arrays; both are in `backlog.md`.
   (`flint_array`), `operand.rs` (the operators of both), `functions.rs` (the
   module's elementary functions, and the docstrings they share with the
   methods), `list.rs` (reading lists), `numpy.rs` (reading numpy values),
-  `export.rs` (lending the bounds to numpy).
+  `reduce.rs` (the arguments and errors of `sum` and the like), `export.rs`
+  (lending the bounds to numpy).
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
   (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`),
-  `test_functions.py` (elementary functions, powers and lists) and
-  `test_broadcast.py` (arrays of different shapes).
+  `test_functions.py` (elementary functions, powers and lists),
+  `test_broadcast.py` (arrays of different shapes) and `test_reduce.py` (`sum`,
+  `prod`, `mean`, `min` and `max`).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -68,7 +71,8 @@ or indexing with masks and integer arrays; both are in `backlog.md`.
   about the core and how it differs from numpy-flint, `notes/nd-arrays.md` the
   design of the n-dimensional arrays and their binding,
   `notes/elementary-functions.md` the rules and the survey of the elementary
-  functions, `notes/arithmetic.md` which laws of arithmetic hold and where not. `notes/from-control/`
+  functions, `notes/arithmetic.md` which laws of arithmetic hold and where not,
+  `notes/summation.md` why `sum` stays narrow and still contains the exact sum. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -89,7 +93,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 468 passed, all in the core; needs a C compiler
+cargo test --workspace     # 497 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -111,7 +115,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 674 passed; rebuilds first if a Rust source changed
+uv run pytest              # 700 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -165,7 +169,8 @@ creation macros), `cmp.rs` (PartialEq/PartialOrd), `arith.rs` (operators,
 scalar/array broadcasting), `linalg.rs` (4×4 linear algebra, `IDENTITY_4X4`),
 `math.rs` (elementary functions), `math_lib.rs` (the floating point library
 under them, `pxfm`), `math_survey.rs` (tests them against CORE-MATH), `domain_test.rs` (tests of division and `log` at the edge of their domains, and of the laws of arithmetic), `nd/` (the `ND` types: `mod.rs` owned types
-and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`, `math.rs`).
+and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`, `math.rs`,
+`reduce.rs` with `sum` and the other reductions).
 `survey/check.py` checks them against mpmath.
 Deps: `num-traits`, `ryu`, `pxfm`, and `core-math` (C) for the tests only;
 edition 2024.

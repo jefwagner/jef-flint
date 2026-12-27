@@ -11,6 +11,7 @@ use pyo3::types::{PyBool, PyDict, PyEllipsis, PySlice, PyTuple};
 use crate::functions::{docstring, logarithm, with_argument};
 use crate::list::array_from_list;
 use crate::operand::{Arithmetic, Binary, Operand, binary, compare, power};
+use crate::reduce::{Options, Reduction, reduce};
 use crate::{export, numpy};
 
 /// Arrays with more elements than this print only their shape.
@@ -579,6 +580,128 @@ impl PyFlintArray {
     #[pyo3(signature = (y, /))]
     fn hypot<'py>(&self, y: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         with_argument(Binary::Hypot, self.operand(), y)
+    }
+
+    // ---- Reductions ----
+
+    /// The sum of all elements, or the sums along an axis or a tuple of axes.
+    ///
+    /// The interval contains the exact sum, and stays narrow however many elements
+    /// there are: adding them with + would widen it at every step. The sum of no
+    /// elements is exactly 0.
+    ///
+    /// keepdims keeps the axes that were summed, with length 1. dtype and out are
+    /// only there for np.sum, and must be None.
+    #[pyo3(signature = (axis=None, *, keepdims=false, dtype=None, out=None))]
+    fn sum<'py>(
+        &self,
+        py: Python<'py>,
+        axis: Option<&Bound<'py, PyAny>>,
+        keepdims: bool,
+        dtype: Option<&Bound<'py, PyAny>>,
+        out: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = Options {
+            axis,
+            keepdims,
+            dtype,
+            out,
+        };
+        reduce(Reduction::Sum, &self.data(), options)?.into_python(py)
+    }
+
+    /// The product of all elements, or the products along an axis or a tuple of axes.
+    ///
+    /// Every multiplication widens the interval a little. The product of no
+    /// elements is exactly 1. The arguments are those of sum.
+    #[pyo3(signature = (axis=None, *, keepdims=false, dtype=None, out=None))]
+    fn prod<'py>(
+        &self,
+        py: Python<'py>,
+        axis: Option<&Bound<'py, PyAny>>,
+        keepdims: bool,
+        dtype: Option<&Bound<'py, PyAny>>,
+        out: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = Options {
+            axis,
+            keepdims,
+            dtype,
+            out,
+        };
+        reduce(Reduction::Prod, &self.data(), options)?.into_python(py)
+    }
+
+    /// The mean of all elements, or the means along an axis or a tuple of axes.
+    ///
+    /// This is the sum, divided by the number of elements. The mean of no elements
+    /// is [-inf, inf], like flint(0) / 0. The arguments are those of sum.
+    #[pyo3(signature = (axis=None, *, keepdims=false, dtype=None, out=None))]
+    fn mean<'py>(
+        &self,
+        py: Python<'py>,
+        axis: Option<&Bound<'py, PyAny>>,
+        keepdims: bool,
+        dtype: Option<&Bound<'py, PyAny>>,
+        out: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = Options {
+            axis,
+            keepdims,
+            dtype,
+            out,
+        };
+        reduce(Reduction::Mean, &self.data(), options)?.into_python(py)
+    }
+
+    /// The minimum of all elements, or the minima along an axis or a tuple of axes.
+    ///
+    /// The interval has the smallest lower bound and the smallest upper bound, so it
+    /// contains the true minimum. It needn't be one of the elements: the minimum of
+    /// [0, 4] and [1, 2] is [0, 2]. Python's own min(a) does pick an element, which
+    /// may not contain the true minimum. NaN if any element is. The arguments are
+    /// those of sum.
+    #[pyo3(signature = (axis=None, *, keepdims=false, dtype=None, out=None))]
+    fn min<'py>(
+        &self,
+        py: Python<'py>,
+        axis: Option<&Bound<'py, PyAny>>,
+        keepdims: bool,
+        dtype: Option<&Bound<'py, PyAny>>,
+        out: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = Options {
+            axis,
+            keepdims,
+            dtype,
+            out,
+        };
+        reduce(Reduction::Min, &self.data(), options)?.into_python(py)
+    }
+
+    /// The maximum of all elements, or the maxima along an axis or a tuple of axes.
+    ///
+    /// The interval has the largest lower bound and the largest upper bound, so it
+    /// contains the true maximum. It needn't be one of the elements: the maximum of
+    /// [0, 4] and [1, 2] is [1, 4]. Python's own max(a) does pick an element, which
+    /// may not contain the true maximum. NaN if any element is. The arguments are
+    /// those of sum.
+    #[pyo3(signature = (axis=None, *, keepdims=false, dtype=None, out=None))]
+    fn max<'py>(
+        &self,
+        py: Python<'py>,
+        axis: Option<&Bound<'py, PyAny>>,
+        keepdims: bool,
+        dtype: Option<&Bound<'py, PyAny>>,
+        out: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let options = Options {
+            axis,
+            keepdims,
+            dtype,
+            out,
+        };
+        reduce(Reduction::Max, &self.data(), options)?.into_python(py)
     }
 
     // ---- Comparison ----

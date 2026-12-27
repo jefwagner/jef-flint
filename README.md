@@ -77,7 +77,25 @@ True
 - **For negative numbers only the integers in an exponent count.** So
   `flint(-2) ** 2.0` is 4, and `flint(-2) ** 0.5` is NaN. An exponent that holds
   both 2 and 3 gives `[-8, 4]`.
-- **numpy's own functions** don't take flints: `np.sin(a)` raises `TypeError`.
+- **numpy's own functions** don't take flints: `np.sin(a)` raises `TypeError`. The
+  exceptions are the five below.
+
+Arrays have `sum`, `prod`, `mean`, `min` and `max`, with numpy's `axis` and `keepdims`, and
+`np.sum(a)` and the like work too. Every `+` widens an interval a little, but `sum`
+stays narrow, however many numbers it adds:
+
+```python
+>>> ones = flint_array.from_list([1] * 1_000_000)
+>>> one_by_one, at_once = sum(ones), ones.sum()
+>>> one_by_one.ub - one_by_one.lb
+0.00015145039651542902
+>>> at_once.ub - at_once.lb
+2.3283064365386963e-10
+```
+
+The exact sum is still guaranteed to be inside. [How that works](notes/summation.md) is worth
+a read. `min` is the interval of the true minimum, which needn't be one of the elements: for
+`[0, 4]` and `[1, 2]` it is `[0, 2]`.
 
 ## What is a flint?
 

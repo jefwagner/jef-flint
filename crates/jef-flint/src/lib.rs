@@ -30,7 +30,7 @@ mod domain_test;
 mod nd;
 pub use nd::{
     AxisIndex, FlintND, FlintNDArray, FlintNDVec, FlintNDView, FlintNDViewMut, MAX_DIMS, Operand,
-    Shape,
+    Reducible, Shape,
 };
 
 pub fn add<const N: usize>(a: Simd<f32, N>, b: Simd<f32, N>) -> Simd<f32, N> {

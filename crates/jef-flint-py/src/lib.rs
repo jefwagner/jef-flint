@@ -11,6 +11,7 @@ mod functions;
 mod list;
 mod numpy;
 mod operand;
+mod reduce;
 mod scalar;
 
 /// The compiled half of the `jef_flint` Python package.
