@@ -45,6 +45,29 @@ They differ from numpy arrays in a few ways:
 Otherwise shapes are combined as in numpy: a `(100, 3)` array plus a `(3,)` array
 adds it to each row.
 
+Masks, integer arrays, lists and `None` work as an index, by numpy's rules:
+
+```python
+>>> b = flint_array.from_list([[1, -2, 3], [-4, 5, 0]])
+>>> b[:, [2, 0]]
+[[3.0, 1.0], [0, -4.0]]
+>>> b[b < 0] = 0
+>>> b[b > 0]
+[1.0, 3.0, 5.0]
+>>> b[:, None].shape
+(2, 1, 3)
+```
+
+**A mask from a comparison is about what is certain.** `b[b > 0]` takes the elements that are
+certainly above 0, and `b[b == 0]` those that *could be* 0, which can be many: after some
+arithmetic, a small number may not be distinguishable from 0. Every element is in exactly
+one of `b < 0`, `b == 0` and `b > 0`, except NaN, which is in none. So `b[b <= 0]` is all that
+`b[b > 0]` leaves out, apart from NaN.
+
+If a place occurs twice, as in `b[[0, 0]] += 1`, it changes only once, as in numpy. A single
+`True` or `False` is not an index, although numpy accepts it: with a flint `x`, `b[x > 0]` is most
+likely a mistake.
+
 `flint_array.from_list([[1, 0.5], [2, 0.1]])` makes an array from a list, and
 `flint_array.from_bounds(lb, ub)` from bounds you already have. numpy 1.23.2 or
 later is needed, including numpy 2.

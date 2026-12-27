@@ -22,27 +22,33 @@ use crate::{export, numpy};
 pub struct ArrayKey<'py>(Bound<'py, PyAny>);
 
 impl<'py> ArrayKey<'py> {
-    /// `None` for a key of only integers, slices and `...`, or one that is wrong.
+    /// `None` if there are only integers, slices and `...` in the key, or something that
+    /// is wrong. `items` are those of a tuple, or only the key itself.
     ///
     /// Raises `IndexError` for what numpy would accept and flints don't.
-    pub fn new(key: &Bound<'py, PyAny>) -> PyResult<Option<Self>> {
-        if let Ok(items) = key.cast::<PyTuple>() {
-            let mut needs_numpy = false;
-            for item in items {
-                needs_numpy |= item.is_instance_of::<PyTuple>() || is_new(&item)?;
-            }
-            if !needs_numpy {
-                return Ok(None);
-            }
-            let items = items.iter().map(|item| fixed(&item));
-            let items = items.collect::<PyResult<Vec<_>>>()?;
-            return Ok(Some(ArrayKey(PyTuple::new(key.py(), items)?.into_any())));
+    pub fn new(key: &Bound<'py, PyAny>, items: &[Bound<'py, PyAny>]) -> PyResult<Option<Self>> {
+        // cheap, because this runs for every key
+        if items.iter().all(is_plain) {
+            return Ok(None);
         }
-        Ok(if is_new(key)? {
-            Some(ArrayKey(fixed(key)?))
+        let is_tuple = key.is_instance_of::<PyTuple>();
+        let mut needs_numpy = false;
+        for item in items {
+            needs_numpy |= item.is_none()
+                || item.is_instance_of::<PyList>()
+                || item.is_instance_of::<PyRange>()
+                || (is_tuple && item.is_instance_of::<PyTuple>())
+                || numpy::is_ndarray(item)?;
+        }
+        if !needs_numpy {
+            return Ok(None);
+        }
+        Ok(Some(ArrayKey(if is_tuple {
+            let items = items.iter().map(fixed).collect::<PyResult<Vec<_>>>()?;
+            PyTuple::new(key.py(), items)?.into_any()
         } else {
-            None
-        })
+            fixed(key)?
+        })))
     }
 
     /// A copy of the elements: a flint where numpy gives a scalar.
@@ -172,40 +178,38 @@ impl<'py> ArrayKey<'py> {
         // stride. Broadcasting the indices along an axis to the shape of the array
         // takes no memory, so this only makes arrays as large as the selection or as an
         // axis.
-        let along = |axis: usize, stride: usize| -> PyResult<Bound<'py, PyAny>> {
+        let along = |axis: usize| -> PyResult<Bound<'py, PyAny>> {
             let dim = shape.dims()[axis];
             let mut line = vec![1; shape.ndim() - axis];
             line[0] = dim;
             let options = PyDict::new(self.0.py());
             options.set_item("dtype", "int64")?;
-            // without overflow: the last is inside the array, or the array is empty
             let indices = numpy.call_method("arange", (dim,), Some(&options))?;
             let indices = indices.call_method1("reshape", (PyTuple::new(self.0.py(), line)?,))?;
             let all = numpy.call_method1("broadcast_to", (indices, shape.dims()))?;
-            all.get_item(&key)?.mul(stride)
+            all.get_item(&key)
+        };
+        let (mut sum, is_element) = if shape.ndim() == 0 {
+            let zero = numpy.call_method1("zeros", (PyTuple::empty(key.py()), "int64"))?;
+            let zero = zero.get_item(&key)?;
+            let is_element = !numpy::is_ndarray(&zero)?;
+            (zero, is_element)
+        } else {
+            // arithmetic turns arrays without axes into scalars, so look before it
+            let last = along(shape.ndim() - 1)?;
+            let is_element = !numpy::is_ndarray(&last)?;
+            (last, is_element)
         };
         let mut stride = 1;
-        let mut sum = None;
-        for (axis, &dim) in shape.dims().iter().enumerate().rev() {
-            let part = along(axis, if shape.size() == 0 { 0 } else { stride })?;
-            sum = Some(match sum {
-                Some(sum) => part.add(sum)?,
-                None => part,
-            });
-            stride *= dim.max(1);
+        for axis in (1..shape.ndim()).rev() {
+            stride *= shape.dims()[axis].max(1);
+            sum = sum.add(along(axis - 1)?.mul(stride)?)?;
         }
-        let positions = match sum {
-            Some(sum) => sum,
-            None => numpy
-                .call_method1("zeros", (PyTuple::empty(self.0.py()), "int64"))?
-                .get_item(&key)?,
-        };
-        let is_element = !numpy::is_ndarray(&positions)?;
-        let positions = numpy.call_method1("asarray", (positions,))?;
-        let (shape, positions) = numpy::integers(&positions)?;
+        let positions = numpy.call_method1("asarray", (sum,))?;
+        let (shape, places) = numpy::integers(&positions)?;
         Ok(Selection {
             shape,
-            places: positions,
+            places,
             axis: None,
             is_element,
         })
@@ -223,17 +227,11 @@ pub struct Selection {
     pub is_element: bool,
 }
 
-/// Whether an item of a key can't be read as an integer, a slice or `...`, but might
-/// be something for numpy.
-fn is_new(item: &Bound<'_, PyAny>) -> PyResult<bool> {
-    // first the most common, to keep them fast
-    if item.is_exact_instance_of::<PyInt>() || item.is_exact_instance_of::<PySlice>() {
-        return Ok(false);
-    }
-    Ok(item.is_none()
-        || item.is_instance_of::<PyList>()
-        || item.is_instance_of::<PyRange>()
-        || numpy::is_ndarray(item)?)
+/// Whether an item of a key is an integer, a slice or `...`, of Python's own types.
+fn is_plain(item: &Bound<'_, PyAny>) -> bool {
+    item.is_exact_instance_of::<PyInt>()
+        || item.is_exact_instance_of::<PySlice>()
+        || item.is_exact_instance_of::<PyEllipsis>()
 }
 
 /// An item of a key in a form that means the same each time that numpy uses it.

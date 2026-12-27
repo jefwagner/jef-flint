@@ -147,6 +147,7 @@ since they are likely common operations when working in 3D with homogenous coord
 [x] Formatting (one line, nested brackets)
 [x] Broadcasting by numpy's rule
 [x] Elementary functions, with the same broadcasting
+[x] Selecting places along an axis or by a mask, to read and to write
 [x] Reductions: sum, prod, mean, min and max, over all elements or along axes
 [_] Linear algebra
 

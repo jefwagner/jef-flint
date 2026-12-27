@@ -160,3 +160,36 @@ Speed from Python for a million float64 elements (best of 5), in ms:
 
 Short axes are slower: `sum` of `(333333, 3)` takes 12 ms along axis 0 and 22 ms along axis 1,
 where numpy takes 5 and 6 ms.
+
+Indexing with arrays (2026-12-27), in `select.rs` of both crates:
+
+- **Reading:** numpy indexes the two exported bounds with the same key.
+- **Writing:** numpy says where the elements are, and the core writes them. For each axis,
+  numpy indexes the numbers of that axis, broadcast to the shape of the array, which takes no
+  memory for each element. Times the strides and added up, these are the positions. numpy never
+  writes into the array's memory.
+- **A shortcut for the plainest keys:** one mask, or one integer array with one axis, with
+  only `:` beside it. These go to the core's `select`. For the others, numpy's results have to
+  be copied once more, and a mask is searched twice. The shortcut made a mask 2 times and
+  `a[:, order]` 2 to 4 times as fast. Anything wrong or unusual still goes to numpy, which
+  also gives the error.
+- **A key is made safe first.** Each `__index__` is called once, and arrays are copied if
+  numpy uses them more than once. Otherwise another thread could change one between the
+  two bounds.
+- **`write` must find the data unshared,** or it copies the whole array. A temporary
+  `self.data()` in the same statement was enough to cause that.
+- **A selection without axes** is not the same as one element: numpy turns arrays without
+  axes into scalars in arithmetic, so this is looked at before the positions are added up.
+
+Speed from Python for float64 (best of 7), in ms. Assigning is with an array:
+
+| Key | read | numpy | assign | numpy |
+|---|---|---|---|---|
+| mask, half of `(1000, 1000)` | 10.5 | 5.3 | 4.0 | 5.2 |
+| 1000 random rows of it | 2.4 | 1.1 | 3.7 | 0.9 |
+| 1000 random columns of it | 7.8 | 3.5 | 6.2 | 16 |
+| 500,000 random elements of a flat million | 10.1 | 3.4 | 11.7 | 3.0 |
+| 1000 pairs `a[rows, cols]` | 0.043 | 0.005 | 0.069 | 0.005 |
+| 2 elements of a flat million | 0.007 | 0.001 | 0.007 | 0.001 |
+
+Writing with a key that has no shortcut takes time in proportion to the longest axis.

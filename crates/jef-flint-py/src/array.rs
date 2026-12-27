@@ -27,6 +27,10 @@ const MAX_PRINTED: usize = 100;
 /// Arithmetic and comparison are elementwise, with numpy's broadcasting. Slices
 /// are copies: assigning to one does not change the array it came from. `a += b`
 /// makes a new array too, which is bigger if `b` is.
+///
+/// Masks, integer arrays, lists and None work as an index, as in numpy:
+/// `a[a > 0]` has the elements that are certainly above 0. If an index has a place
+/// twice, as in `a[[0, 0]] += 1`, it changes only once.
 #[pyclass(name = "flint_array", module = "jef_flint", frozen)]
 // Every write goes through `Arc::make_mut`, so whoever else holds the `Arc`,
 // such as an exported numpy array, never sees a change. The lock is never held
@@ -101,19 +105,30 @@ impl PyFlintArray {
     }
 }
 
-/// What a Python index selects.
+/// A Python index.
+enum Key<'py> {
+    /// Only integers, slices and `...`.
+    Plain(Index),
+    /// With arrays, lists or `None`.
+    Array(ArrayKey<'py>),
+}
+
+/// What a plain index selects.
 struct Index {
     axes: Vec<AxisIndex>,
     /// Whether it is one integer for each axis, and so selects a flint.
     is_element: bool,
 }
 
-impl Index {
-    fn new(key: &Bound<'_, PyAny>, shape: &[usize]) -> PyResult<Self> {
-        let items: Vec<Bound<'_, PyAny>> = match key.cast::<PyTuple>() {
+impl<'py> Key<'py> {
+    fn new(key: &Bound<'py, PyAny>, shape: &[usize]) -> PyResult<Self> {
+        let items: Vec<Bound<'py, PyAny>> = match key.cast::<PyTuple>() {
             Ok(items) => items.iter().collect(),
             Err(_) => vec![key.clone()],
         };
+        if let Some(key) = ArrayKey::new(key, &items)? {
+            return Ok(Key::Array(key));
+        }
         let ellipses = items.iter().filter(|i| i.is_instance_of::<PyEllipsis>());
         let ellipses = ellipses.count();
         if ellipses > 1 {
@@ -139,7 +154,7 @@ impl Index {
         let is_element = ellipses == 0
             && axes.len() == shape.len()
             && axes.iter().all(|a| matches!(a, AxisIndex::At(_)));
-        Ok(Index { axes, is_element })
+        Ok(Key::Plain(Index { axes, is_element }))
     }
 }
 
@@ -384,33 +399,27 @@ impl PyFlintArray {
     // ---- Indexing ----
 
     fn __getitem__<'py>(&self, key: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        let py = key.py();
-        if let Some(key) = ArrayKey::new(key)? {
-            return key.read(self.data())?.into_python(py);
-        }
         let data = self.data();
-        let index = Index::new(key, data.shape().dims())?;
-        select(&data, &index)?.into_python(py)
+        let selected = match Key::new(key, data.shape().dims())? {
+            Key::Plain(index) => select(&data, &index)?,
+            Key::Array(key) => key.read(data)?,
+        };
+        selected.into_python(key.py())
     }
 
     fn __setitem__(&self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         // Everything that can fail or call Python comes before the write.
-        let array_key = ArrayKey::new(key)?;
-        let index = match array_key {
-            Some(_) => None,
-            None => Some(Index::new(key, self.data().shape().dims())?),
-        };
+        let shape = self.data().shape();
+        let key = Key::new(key, shape.dims())?;
         let Some(value) = Operand::new(value)? else {
             return Err(PyTypeError::new_err(format!(
                 "can't assign '{}' to a flint_array",
                 value.get_type().name()?
             )));
         };
-        let Some(index) = index else {
-            let key = array_key.expect("there is no other index");
-            // not in one line: the write would find the data shared, and copy it
-            let shape = self.data().shape();
-            return self.write(&key.selection(shape)?, &value);
+        let index = match key {
+            Key::Plain(index) => index,
+            Key::Array(key) => return self.write(&key.selection(shape)?, &value),
         };
         let outside = || PyIndexError::new_err("the index is outside the array");
         let mut data = self.lock();

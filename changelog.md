@@ -2,6 +2,18 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-27: indexing with masks and integer arrays
+
+- **`a[a > 0]`, `a[[0, 2]]`, `a[rows, cols]` and `a[:, None]`** work, to read and to assign, by
+  numpy's rules.
+- **A mask is about what is certain:** `a[a == 0]` has the elements that could be 0. `<`, `==`
+  and `>` split an array into three parts.
+- **A single `True` or `False`** is still refused, unlike in numpy.
+- **In Rust:** `select` along an axis and `select_mask`, and the same for writing with
+  `fill_select`, `assign_select`, `fill_mask` and `assign_mask`.
+
+Tests: 513 in Rust and 732 in Python.
+
 ## 2026-12-27: `sum` and the other reductions
 
 - **`sum`, `prod`, `mean`, `min` and `max`** of a `flint_array`, with numpy's `axis` and
