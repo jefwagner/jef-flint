@@ -77,3 +77,11 @@ Decided by jef later:
     and `mean` `[-inf, inf]`, like 0/0 in decision 16, while `min` and `max` raise.
     Python has them as methods only: `from jef_flint import *` must not replace `sum`,
     `min` and `max`. `np.sum(a)` works, because numpy calls the method.
+21. **numpy applies its own indexing rules** (2026-12-27). Masks, integer arrays, lists and
+    `None` are handed to numpy, instead of writing its rules a second time. Different from
+    numpy: results are always copies, have at most 8 dimensions, and a single bool is
+    refused, because with a flint `x`, `a[x > 0]` would add an axis by accident. Rust has
+    only `select` along one axis and `select_mask`, and writing to those. The crate `ndarray`
+    was considered for it and rejected: it has neither index arrays nor masks, stores one
+    block of elements where flints need two, and brings five crates. Converting to and
+    from it could still be an optional feature one day. Details: `notes/nd-arrays.md`.

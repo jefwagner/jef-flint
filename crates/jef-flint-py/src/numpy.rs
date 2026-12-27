@@ -35,6 +35,16 @@ pub fn is_numpy_bool(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
     obj.is_instance(numpy_class!(obj.py(), "bool_")?)
 }
 
+/// Whether a numpy array is a masked array.
+pub fn is_masked(array: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = array.py();
+    if array.is_exact_instance(numpy_class!(py, "ndarray")?) {
+        return Ok(false);
+    }
+    static MASKED: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    array.is_instance(MASKED.import(py, "numpy.ma", "MaskedArray")?)
+}
+
 /// The kinds of number that can become flints.
 #[derive(Copy, Clone, PartialEq)]
 enum Number {
@@ -81,20 +91,16 @@ pub fn flint_from_scalar(obj: &Bound<'_, PyAny>) -> PyResult<Flint<f64>> {
 /// The shape of a numpy array. Raises `TypeError` if it isn't one that can be
 /// read, and `ValueError` if it has too many dimensions.
 fn readable_shape(obj: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
-    let py = obj.py();
     if !is_ndarray(obj)? {
         return Err(PyTypeError::new_err(format!(
             "expected a numpy array, not '{}'",
             obj.get_type().name()?
         )));
     }
-    if !obj.is_exact_instance(numpy_class!(py, "ndarray")?) {
-        static MASKED: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-        if obj.is_instance(MASKED.import(py, "numpy.ma", "MaskedArray")?)? {
-            return Err(PyTypeError::new_err(
-                "masked arrays are not supported, because the mask would be lost",
-            ));
-        }
+    if is_masked(obj)? {
+        return Err(PyTypeError::new_err(
+            "masked arrays are not supported, because the mask would be lost",
+        ));
     }
     let shape: Vec<usize> = obj.getattr("shape")?.extract()?;
     if shape.len() > MAX_DIMS {
@@ -162,6 +168,29 @@ pub fn array_from_bounds(
              and can't be the same infinity twice",
         )
     })
+}
+
+/// An array from the bounds of elements of a `flint_array`, which are intervals.
+pub fn array_from_own_bounds(
+    lb: &Bound<'_, PyAny>,
+    ub: &Bound<'_, PyAny>,
+) -> PyResult<FlintNDVec<f64>> {
+    let shape = readable_shape(lb)?;
+    check_same_shape(&shape, &readable_shape(ub)?)?;
+    check_memory::<[f64; 2]>(Shape::new(&shape).ok_or_else(|| shape_too_big(&shape))?)?;
+    let (lb, ub) = (elements(lb, "float64")?, elements(ub, "float64")?);
+    let array = FlintNDVec::from_bounds(lb, ub, &shape);
+    array.ok_or_else(|| PyValueError::new_err("the bounds are not those of an array"))
+}
+
+/// The shape and the elements, in row-major order, of an array of integers. Negative
+/// ones wrap around.
+pub fn integers(obj: &Bound<'_, PyAny>) -> PyResult<(Shape, Vec<usize>)> {
+    let shape = readable_shape(obj)?;
+    let shape = Shape::new(&shape).ok_or_else(|| shape_too_big(&shape))?;
+    check_memory::<[usize; 2]>(shape)?;
+    let integers = elements::<i64>(obj, "int64")?;
+    Ok((shape, integers.into_iter().map(|i| i as usize).collect()))
 }
 
 /// A new numpy bool array.

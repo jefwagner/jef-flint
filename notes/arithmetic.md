@@ -48,6 +48,10 @@ Functions of one argument do use their limits, because there it works:
   `[0, 2] != [2.5, 4]`. For the same reason flints have no hash.
 - **`<=` is not transitive either.** It means "less, or could be equal". `[2.5, 4]` is
   `<= [1, 3]`, and that is `<= [0, 2]`, but `[2.5, 4]` is greater than `[0, 2]`.
+- **`<`, `==` and `>` still divide everything up.** For two flints without NaN exactly one
+  of them is true: one interval is below the other, they overlap, or it is above. So
+  the masks `a < x`, `a == x` and `a > x` split an array into three parts, and `a <= x` is the
+  opposite of `a > x`. NaN is in none of the three.
 - **`not a` means "could be 0",** not "is 0", because `bool(a)` is `a != 0`. So both
   `not a` and `a == 1` can be true.
 - **Nothing can be cancelled.** `a + c == b + c` doesn't give `a == b`: the width of `c`

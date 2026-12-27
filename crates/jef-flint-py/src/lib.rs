@@ -13,6 +13,7 @@ mod numpy;
 mod operand;
 mod reduce;
 mod scalar;
+mod select;
 
 /// The compiled half of the `jef_flint` Python package.
 #[pymodule]
