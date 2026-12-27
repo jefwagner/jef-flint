@@ -243,6 +243,11 @@ def test_refused_keys(key, message):
 
 def test_other_refused_keys():
     a, lb, ub = counting((3, 4))
+    whole = np.ones((3, 4), bool)
+    for key in ((whole, slice(None)), (slice(None), whole), (whole, 0)):
+        for action in (lambda: a[key], lambda: a.__setitem__(key, 1)):
+            with pytest.raises(IndexError, match="too many indices"):
+                action()
     for key in (([0], [0], [0]), ([0, 1], [0, 1, 2]), (..., [0], ...), (None, 7), ([0], 10**30)):
         for action in (lambda: a[key], lambda: a.__setitem__(key, 1)):
             with pytest.raises(IndexError):
@@ -371,13 +376,17 @@ def test_result_too_large_for_memory():
 
 
 def test_threads_that_change_the_index():
-    a, _, _ = counting((1000,))
-    places = np.arange(500)
+    # large enough for numpy to let other threads run while it uses the index
+    n = 20_000
+    a, _, _ = counting((n,))
+    forwards, backwards = np.arange(n), np.arange(n)[::-1].copy()
+    places = forwards.copy()
     stop = threading.Event()
 
     def change():
         while not stop.is_set():
-            places[:] = places[::-1].copy()
+            places[:] = backwards
+            places[:] = forwards
 
     thread = threading.Thread(target=change)
     thread.start()
