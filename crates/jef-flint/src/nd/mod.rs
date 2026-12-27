@@ -13,10 +13,12 @@ mod arith;
 mod cmp;
 mod fmt;
 mod math;
+mod reduce;
 mod shape;
 mod view;
 
 pub use cmp::Operand;
+pub use reduce::Reducible;
 pub use shape::{AxisIndex, MAX_DIMS, Shape};
 pub use view::{FlintNDView, FlintNDViewMut};
 
@@ -50,7 +52,8 @@ pub struct FlintNDVec<T> {
 }
 
 /// What all the n-dimensional types can do: say what their shape is, give their
-/// elements through a view, compare them, and take elementary functions of them.
+/// elements through a view, compare and reduce them, and take elementary functions
+/// of them.
 pub trait FlintND<T: Copy> {
     /// A view of all the elements.
     fn view(&self) -> FlintNDView<'_, T>;
@@ -170,6 +173,122 @@ pub trait FlintND<T: Copy> {
     }
 
     binary_functions! { powf rpowf hypot rhypot log rlog atan2 ratan2 }
+
+    /// The sum of all elements: exactly 0 if there are none, and the element itself if
+    /// there is one.
+    ///
+    /// It contains the exact sum, and stays a few ULP wide for any number of exact
+    /// elements, because the rounding errors are added up too: see `notes/summation.md`
+    /// in the repository.
+    fn sum(&self) -> Flint<T>
+    where
+        T: Reducible,
+    {
+        reduce::sum(self.view())
+    }
+
+    /// The sums along `axes`, with the shape that [`Shape::reduced`] gives. See
+    /// [`sum`](Self::sum).
+    ///
+    /// Gives `None` if one of `axes` isn't an axis or is repeated.
+    fn sum_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+    {
+        reduce::sum_axes(self.view(), axes)
+    }
+
+    /// The product of all elements: exactly 1 if there are none, and the element itself
+    /// if there is one.
+    ///
+    /// Every multiplication rounds each bound outward by one ULP.
+    fn prod(&self) -> Flint<T>
+    where
+        T: Reducible,
+    {
+        reduce::prod(self.view())
+    }
+
+    /// The products along `axes`, with the shape that [`Shape::reduced`] gives. See
+    /// [`prod`](Self::prod).
+    ///
+    /// Gives `None` if one of `axes` isn't an axis or is repeated.
+    fn prod_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+    {
+        reduce::prod_axes(self.view(), axes)
+    }
+
+    /// The mean of all elements: [`sum`](Self::sum), divided by their number. The mean
+    /// of no elements is 0/0, so it is `[-inf, inf]`.
+    fn mean(&self) -> Flint<T>
+    where
+        T: Reducible,
+        Flint<T>: From<usize>,
+    {
+        reduce::mean(self.view())
+    }
+
+    /// The means along `axes`, with the shape that [`Shape::reduced`] gives. See
+    /// [`mean`](Self::mean).
+    ///
+    /// Gives `None` if one of `axes` isn't an axis or is repeated.
+    fn mean_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+        Flint<T>: From<usize>,
+    {
+        reduce::mean_axes(self.view(), axes)
+    }
+
+    /// The interval of the minimum of all elements: the smallest lower bound and the
+    /// smallest upper bound. NaN if any element is.
+    ///
+    /// It needn't be one of the elements: the minimum of `[0, 4]` and `[1, 2]` is `[0, 2]`.
+    /// Gives `None` if there are no elements.
+    fn min(&self) -> Option<Flint<T>>
+    where
+        T: Reducible,
+    {
+        reduce::extreme::<T, false>(self.view())
+    }
+
+    /// The minima along `axes`, with the shape that [`Shape::reduced`] gives. See
+    /// [`min`](Self::min).
+    ///
+    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if there
+    /// are no elements to take a minimum of.
+    fn min_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+    {
+        reduce::extreme_axes::<T, false>(self.view(), axes)
+    }
+
+    /// The interval of the maximum of all elements: the largest lower bound and the
+    /// largest upper bound. NaN if any element is.
+    ///
+    /// It needn't be one of the elements: the maximum of `[0, 4]` and `[1, 2]` is `[1, 4]`.
+    /// Gives `None` if there are no elements.
+    fn max(&self) -> Option<Flint<T>>
+    where
+        T: Reducible,
+    {
+        reduce::extreme::<T, true>(self.view())
+    }
+
+    /// The maxima along `axes`, with the shape that [`Shape::reduced`] gives. See
+    /// [`max`](Self::max).
+    ///
+    /// Gives `None` if one of `axes` isn't an axis or is repeated, or if there
+    /// are no elements to take a maximum of.
+    fn max_axes(&self, axes: &[usize]) -> Option<FlintNDVec<T>>
+    where
+        T: Reducible,
+    {
+        reduce::extreme_axes::<T, true>(self.view(), axes)
+    }
 }
 
 /// The shape, if it has exactly `size` elements.
