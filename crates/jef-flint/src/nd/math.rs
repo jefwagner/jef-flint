@@ -41,7 +41,10 @@ pub(super) fn map_pairs<T: MathLib>(
     match b {
         Operand::Scalar(b) => map(a, |a| f(a, b)),
         Operand::View(b) => {
-            let (a, b) = broadcast(a, b);
+            if a.shape() != b.shape() {
+                let (a, b) = broadcast(a, b);
+                return map_pairs(a, Operand::View(b), f);
+            }
             let data = a.with_flat(|a| {
                 b.with_flat(|b| collect(flints(a).zip(flints(b)).map(|(a, b)| f(a, b))))
             });

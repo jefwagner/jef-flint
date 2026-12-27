@@ -1,6 +1,8 @@
 //! Borrowed n-dimensional views, with strides.
 
-use super::shape::{AxisIndex, Layout, Shape};
+use std::ops::Range;
+
+use super::shape::{AxisIndex, Layout, Rows, Shape};
 use super::{FlintND, FlintNDVec};
 use crate::{Flint, FlintVec, FlintView};
 
@@ -113,14 +115,30 @@ impl<'a, T: Copy> FlintNDView<'a, T> {
                 lb: flat.lb.to_vec(),
                 ub: flat.ub.to_vec(),
             },
-            None => FlintVec {
-                lb: self.layout.positions().map(|p| self.lb[p]).collect(),
-                ub: self.layout.positions().map(|p| self.ub[p]).collect(),
-            },
+            None => {
+                let size = self.layout.shape().size();
+                let mut data = FlintVec {
+                    lb: Vec::with_capacity(size),
+                    ub: Vec::with_capacity(size),
+                };
+                self.copy_rows(&mut self.layout.rows(), usize::MAX, &mut data);
+                data
+            }
         };
         FlintNDVec {
             data,
             shape: self.layout.shape(),
+        }
+    }
+
+    /// Append the next `count` rows, or all that are left.
+    fn copy_rows(&self, rows: &mut Rows, count: usize, to: &mut FlintVec<T>) {
+        for _ in 0..count {
+            let Some(start) = rows.starts.next() else {
+                break;
+            };
+            rows.copy(self.lb, start, &mut to.lb);
+            rows.copy(self.ub, start, &mut to.ub);
         }
     }
 
@@ -220,14 +238,15 @@ impl<T: Copy> FlintND<T> for FlintNDViewMut<'_, T> {
 
 /// Two views with the same shape, after repeating the elements of each as
 /// needed. Panics if their shapes don't fit.
+///
+/// Callers handle equal shapes themselves: copying the views would take a
+/// noticeable part of the time for a few elements.
+#[cold]
 #[track_caller]
 pub(super) fn broadcast<'a, 'b, T: Copy>(
     a: FlintNDView<'a, T>,
     b: FlintNDView<'b, T>,
 ) -> (FlintNDView<'a, T>, FlintNDView<'b, T>) {
-    if a.shape() == b.shape() {
-        return (a, b);
-    }
     let fit = a.shape().broadcast(b.shape()).and_then(|shape| {
         let (a, b) = (a.broadcast_to(shape.dims()), b.broadcast_to(shape.dims()));
         a.zip(b)
@@ -239,6 +258,76 @@ pub(super) fn broadcast<'a, 'b, T: Copy>(
             b.shape()
         )
     })
+}
+
+/// `f` of two views with the same shape, a block of elements at a time.
+///
+/// A repeated view has to be copied for the flat operators. One block fits into
+/// the processor's cache, where a copy of the whole view needs new memory, which
+/// takes longer than the arithmetic.
+pub(super) fn in_blocks<T: Copy>(
+    a: FlintNDView<'_, T>,
+    b: FlintNDView<'_, T>,
+    f: impl Fn(FlintView<'_, T>, FlintView<'_, T>) -> FlintVec<T>,
+) -> FlintVec<T> {
+    const BLOCK: usize = 1024;
+    let size = a.size();
+    if size <= BLOCK {
+        return a.with_flat(|a| b.with_flat(|b| f(a, b)));
+    }
+    // a shape with more than one element has a last axis
+    let row = a.shape().dims()[a.ndim() - 1];
+    let count = BLOCK.div_ceil(row);
+    let mut result = FlintVec {
+        lb: Vec::with_capacity(size),
+        ub: Vec::with_capacity(size),
+    };
+    let (mut a, mut b) = (Blocks::new(a), Blocks::new(b));
+    for start in (0..size).step_by(count * row) {
+        let end = size.min(start + count * row);
+        let part = f(a.next(start..end, count), b.next(start..end, count));
+        result.lb.extend_from_slice(&part.lb);
+        result.ub.extend_from_slice(&part.ub);
+    }
+    result
+}
+
+/// Gives the elements of a view in blocks, for [`in_blocks`].
+enum Blocks<'a, T> {
+    Flat(FlintView<'a, T>),
+    /// The view, its remaining rows, and a copy of the current block.
+    Strided(FlintNDView<'a, T>, Box<Rows>, FlintVec<T>),
+}
+
+impl<'a, T: Copy> Blocks<'a, T> {
+    fn new(view: FlintNDView<'a, T>) -> Self {
+        match view.as_flat() {
+            Some(flat) => Blocks::Flat(flat),
+            None => {
+                let (lb, ub) = (Vec::new(), Vec::new());
+                Blocks::Strided(view, Box::new(view.layout.rows()), FlintVec { lb, ub })
+            }
+        }
+    }
+
+    /// The next `count` rows, which are the elements of `range`.
+    fn next(&mut self, range: Range<usize>, count: usize) -> FlintView<'_, T> {
+        match self {
+            Blocks::Flat(flat) => FlintView {
+                lb: &flat.lb[range.clone()],
+                ub: &flat.ub[range],
+            },
+            Blocks::Strided(view, rows, copy) => {
+                copy.lb.clear();
+                copy.ub.clear();
+                view.copy_rows(rows, count, copy);
+                FlintView {
+                    lb: &copy.lb,
+                    ub: &copy.ub,
+                }
+            }
+        }
+    }
 }
 
 /// Panics if the shapes differ.

@@ -62,7 +62,10 @@ pub(super) fn compare<T: Float>(
     match b {
         Operand::Scalar(b) => a.with_flat(|a| flints(a).map(|a| f(a, b)).collect()),
         Operand::View(b) => {
-            let (a, b) = broadcast(a, b);
+            if a.shape() != b.shape() {
+                let (a, b) = broadcast(a, b);
+                return compare(a, Operand::View(b), f);
+            }
             a.with_flat(|a| {
                 b.with_flat(|b| flints(a).zip(flints(b)).map(|(a, b)| f(a, b)).collect())
             })

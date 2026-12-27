@@ -273,6 +273,20 @@ impl Layout {
         true
     }
 
+    /// The rows along the last axis, in row-major order. The layout must have an
+    /// axis.
+    pub(super) fn rows(&self) -> Rows {
+        let last = self.shape.ndim - 1;
+        let mut starts = *self;
+        starts.shape.ndim = last;
+        starts.shape.dims[last] = 0;
+        Rows {
+            starts: starts.positions(),
+            len: self.shape.dims[last],
+            stride: self.strides[last],
+        }
+    }
+
     /// The positions of all elements, in row-major order.
     pub(super) fn positions(&self) -> Positions {
         Positions {
@@ -333,6 +347,30 @@ impl Iterator for Positions {
 }
 
 impl ExactSizeIterator for Positions {}
+
+/// The rows of a layout. Copying them whole is several times as fast as copying
+/// single elements.
+pub(super) struct Rows {
+    /// Where each row starts.
+    pub(super) starts: Positions,
+    /// The number of elements in a row.
+    pub(super) len: usize,
+    stride: isize,
+}
+
+impl Rows {
+    /// Append the row that starts at the position `start` in `data`.
+    pub(super) fn copy<T: Copy>(&self, data: &[T], start: usize, to: &mut Vec<T>) {
+        match self.stride {
+            0 => to.resize(to.len() + self.len, data[start]),
+            1 => to.extend_from_slice(&data[start..start + self.len]),
+            stride => {
+                let position = |i| (start as isize + i as isize * stride) as usize;
+                to.extend((0..self.len).map(|i| data[position(i)]));
+            }
+        }
+    }
+}
 
 /// Help for the tests of broadcasting in this module and its neighbours.
 #[cfg(test)]

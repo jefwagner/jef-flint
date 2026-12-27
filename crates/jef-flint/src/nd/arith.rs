@@ -6,7 +6,7 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use super::view::{assert_same_shape, broadcast};
+use super::view::{assert_same_shape, broadcast, in_blocks};
 use super::{FlintND, FlintNDArray, FlintNDVec, FlintNDView};
 use crate::Flint;
 
@@ -23,10 +23,17 @@ macro_rules! impl_nd_op {
             /// Panics if the shapes don't fit together.
             #[track_caller]
             fn $op(self, rhs: FlintNDView<'_, $T>) -> FlintNDVec<$T> {
-                let (a, b) = broadcast(self, rhs);
+                if self.shape() != rhs.shape() {
+                    let (a, b) = broadcast(self, rhs);
+                    return FlintNDVec {
+                        data: in_blocks(a, b, |a, b| $Op::$op(a, b)),
+                        shape: a.shape(),
+                    };
+                }
+                let data = self.with_flat(|a| rhs.with_flat(|b| $Op::$op(a, b)));
                 FlintNDVec {
-                    data: a.with_flat(|a| b.with_flat(|b| $Op::$op(a, b))),
-                    shape: a.shape(),
+                    data,
+                    shape: self.shape(),
                 }
             }
         }
@@ -336,6 +343,31 @@ mod test {
                     let flints: [_; 35] = std::array::from_fn(case);
                     let a = FlintNDArray::<$T, 35>::from_values(flints, &[5, 7]).unwrap();
                     check(e.view(), (-a).view());
+                }
+
+                #[test]
+                fn test_broadcast_in_several_blocks() {
+                    for (sa, sb, shape) in [
+                        (&[700, 3][..], &[3][..], &[700, 3][..]),
+                        (&[700, 3], &[700, 1], &[700, 3]),
+                        (&[3, 1], &[2500], &[3, 2500]),
+                        (&[5, 1, 41], &[17, 1], &[5, 17, 41]),
+                        (&[1025], &[1], &[1025]),
+                        (&[2048, 1], &[], &[2048, 1]),
+                    ] {
+                        let (a, b) = (vec(sa, 0), vec(sb, 3));
+                        let whole =
+                            |v: &FlintNDVec<$T>| v.view().broadcast_to(shape).unwrap().to_nd_vec();
+                        let (wa, wb) = (whole(&a), whole(&b));
+                        for i in indices(shape) {
+                            let e = a.get(&source(&i, sa)).unwrap();
+                            assert_eq!(e.lb.to_bits(), wa.get(&i).unwrap().lb.to_bits());
+                        }
+                        check((wa.view() - wb.view()).view(), (a.view() - b.view()).view());
+                        check((wb.view() / wa.view()).view(), (b.view() / a.view()).view());
+                        let ta = a.view().transpose().to_nd_vec();
+                        check((wa - wb).view(), (ta.view().transpose() - b.view()).view());
+                    }
                 }
 
                 #[test]
