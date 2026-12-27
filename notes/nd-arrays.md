@@ -161,6 +161,38 @@ Speed from Python for a million float64 elements (best of 5), in ms:
 Short axes are slower: `sum` of `(333333, 3)` takes 12 ms along axis 0 and 22 ms along axis 1,
 where numpy takes 5 and 6 ms.
 
+`dot` and `@` (2026-12-27), in `product.rs`:
+
+- **How they stay narrow** is in `notes/summation.md`.
+- **The shapes follow numpy's `@`.** The last two axes are the matrices and the others
+  broadcast. An array with one axis is a row on the left and a column on the right. `Shape::matmul`
+  has the rule, so the binding can raise its errors first. The result never has more than
+  8 dimensions, because the operands don't.
+- **Eight columns side by side.** They are copied, so that the memory is read in order. For the
+  last columns, if there are only a few and they are long, each one is a `dot`, with eight
+  products side by side.
+- **The shape decides which, never the strides,** so a view gives the same bits as its copy. An
+  element of `a @ b` can differ in the last bits from the `dot` of its row and column.
+- **Every function in the loops must be `inline(always)`.** Only then does the compiler make a
+  second version of it with the processor's FMA. Without it, the result is still right, but
+  slow.
+- **Different from numpy:** a scalar beside `@` raises `TypeError`, not `ValueError`, and
+  `a.dot(2)` is refused. For `x @= b` with a numpy array `x`, numpy raises `TypeError` without
+  asking `flint_array`; `x = x @ b` works.
+
+Speed from Python for float64:
+
+| | time | for each product | numpy |
+|---|---|---|---|
+| `dot` of 1000 | 5.3 µs | 5.3 ns | 1.5 µs |
+| `dot` of a million | 5.1 ms | 5.1 ns | 0.05 ms |
+| `(3, 3) @ (3, 3)` | 1.9 µs | 69 ns | 1.7 µs |
+| `(100, 100) @ (100, 100)` | 5.3 ms | 5.3 ns | 0.07 ms |
+| `(1000, 1000) @ (1000,)` | 5.3 ms | 5.3 ns | 0.03 ms |
+| `(1000, 1000) @ (1000, 1000)` | 5.2 s | 5.2 ns | 0.015 s |
+
+numpy uses several cores for the large ones, and this uses one.
+
 Indexing with arrays (2026-12-27), in `select.rs` of both crates:
 
 - **Reading:** numpy indexes the two exported bounds with the same key.

@@ -30,7 +30,7 @@ use crate::next_up_down::NextUpDown;
 use crate::{Flint, FlintArray, FlintVec, FlintView};
 
 /// Elements that are reduced side by side.
-const LANES: usize = 8;
+pub(super) const LANES: usize = 8;
 
 /// The number of elements that are copied at a time, if they are not contiguous.
 const BLOCK: usize = 1024;
@@ -45,6 +45,10 @@ const COLUMNS: usize = 256;
 
 /// The float types whose arrays can be reduced: `f32` and `f64`.
 pub trait Reducible: Float + NextUpDown + SimdElement {
+    /// Whether `f64` holds the product of any two of these numbers exactly.
+    #[doc(hidden)]
+    const PRODUCTS_ARE_EXACT: bool;
+
     /// Exactly the same numbers as `f64`.
     #[doc(hidden)]
     fn widen<const N: usize>(x: [Self; N]) -> Simd<f64, N>;
@@ -65,8 +69,10 @@ pub trait Reducible: Float + NextUpDown + SimdElement {
 }
 
 macro_rules! impl_reducible {
-    ($T:ident, $below:expr) => {
+    ($T:ident, $products_are_exact:expr, $below:expr) => {
         impl Reducible for $T {
+            const PRODUCTS_ARE_EXACT: bool = $products_are_exact;
+
             #[inline(always)]
             fn widen<const N: usize>(x: [$T; N]) -> Simd<f64, N> {
                 Simd::from_array(x).cast()
@@ -95,8 +101,9 @@ macro_rules! impl_reducible {
     };
 }
 
-impl_reducible!(f32, |x: f64| (x as f32).nd());
-impl_reducible!(f64, |x: f64| x);
+// 24 bits times 24 bits
+impl_reducible!(f32, true, |x: f64| (x as f32).nd());
+impl_reducible!(f64, false, |x: f64| x);
 
 // -----------------------------------------------------------------------
 // Sums with their rounding errors
@@ -105,14 +112,14 @@ impl_reducible!(f64, |x: f64| x);
 /// `N` running sums, rounded to nearest, and what the rounding lost, rounded
 /// down.
 #[derive(Copy, Clone)]
-struct Tracked<const N: usize> {
+pub(super) struct Tracked<const N: usize> {
     sum: Simd<f64, N>,
     error: Simd<f64, N>,
 }
 
 impl<const N: usize> Tracked<N> {
     #[inline(always)]
-    fn new(x: Simd<f64, N>) -> Self {
+    pub(super) fn new(x: Simd<f64, N>) -> Self {
         Tracked {
             sum: x,
             error: Simd::splat(0.0),
@@ -120,7 +127,7 @@ impl<const N: usize> Tracked<N> {
     }
 
     #[inline(always)]
-    fn add(&mut self, x: Simd<f64, N>) {
+    pub(super) fn add(&mut self, x: Simd<f64, N>) {
         // Knuth's two_sum: `sum + lost` is exactly `self.sum + x`, whichever of the
         // two is larger. It only needs the operations in exactly this order.
         let sum = self.sum + x;
@@ -128,6 +135,12 @@ impl<const N: usize> Tracked<N> {
         let sum_part = sum - x_part;
         let lost = (self.sum - sum_part) + (x - x_part);
         self.sum = sum;
+        self.lose(lost);
+    }
+
+    /// Add something that a rounding lost, which isn't in `sum`.
+    #[inline(always)]
+    pub(super) fn lose(&mut self, lost: Simd<f64, N>) {
         self.error = (self.error + lost).nd();
     }
 
@@ -159,7 +172,7 @@ impl Tracked<1> {
 // -----------------------------------------------------------------------
 
 /// How to reduce at least one element to one.
-trait Reduction<T: Reducible> {
+pub(super) trait Reduction<T: Reducible> {
     /// `N` reductions side by side.
     type State<const N: usize>: Copy;
 
@@ -179,14 +192,14 @@ trait Reduction<T: Reducible> {
 }
 
 /// The sum, with tracked errors.
-struct Sum;
+pub(super) struct Sum;
 
 /// The sums of the lower bounds, and of the negated upper bounds. Negating them
 /// turns rounding up into rounding down.
 #[derive(Copy, Clone)]
-struct SumState<const N: usize> {
-    lb: Tracked<N>,
-    minus_ub: Tracked<N>,
+pub(super) struct SumState<const N: usize> {
+    pub(super) lb: Tracked<N>,
+    pub(super) minus_ub: Tracked<N>,
 }
 
 impl<T: Reducible> Reduction<T> for Sum {
@@ -634,113 +647,9 @@ mod test {
     use std::collections::HashMap;
 
     use super::super::AxisIndex;
+    use super::super::exact::{Exact, Random};
     use super::super::shape::test_broadcast::indices;
     use super::*;
-
-    /// An exact sum of f64, as a binary number with 32 bits per limb, the first
-    /// worth 2^-1074.
-    #[derive(Clone)]
-    struct Exact([i64; 70]);
-
-    impl Exact {
-        fn new() -> Self {
-            Exact([0; 70])
-        }
-
-        /// Add `x` once, or subtract it if `sign` is -1. At most 2^30 times.
-        fn add(&mut self, x: f64, sign: i64) {
-            assert!(x.is_finite());
-            let bits = x.to_bits();
-            let sign = if x < 0.0 { -sign } else { sign };
-            let fraction = bits & ((1 << 52) - 1);
-            let (mantissa, shift) = match (bits >> 52) & 0x7ff {
-                0 => (fraction, 0),
-                exponent => (fraction | (1 << 52), exponent as usize - 1),
-            };
-            let shifted = u128::from(mantissa) << (shift % 32);
-            for k in 0..3 {
-                let limb = (shifted >> (32 * k)) as u32;
-                self.0[shift / 32 + k] += sign * i64::from(limb);
-            }
-        }
-
-        fn of(x: impl IntoIterator<Item = f64>) -> Self {
-            let mut sum = Self::new();
-            x.into_iter().for_each(|x| sum.add(x, 1));
-            sum
-        }
-
-        /// Carry, so that all limbs but the last are from 0 to 2^32 - 1.
-        fn carried(&self) -> [i64; 70] {
-            let mut limbs = self.0;
-            for k in 0..69 {
-                limbs[k + 1] += limbs[k] >> 32;
-                limbs[k] &= 0xffff_ffff;
-            }
-            limbs
-        }
-
-        /// -1, 0 or 1.
-        fn sign(&self) -> i64 {
-            let limbs = self.carried();
-            match limbs[69] {
-                0 => i64::from(limbs.iter().any(|&limb| limb != 0)),
-                last => last.signum(),
-            }
-        }
-
-        fn minus(&self, x: f64) -> Self {
-            let mut result = self.clone();
-            result.add(x, -1);
-            result
-        }
-
-        /// The size of the sum, to a relative accuracy of about 1e-9 or better.
-        fn size(&self) -> f64 {
-            let mut positive = self.clone();
-            if self.sign() < 0 {
-                positive.0.iter_mut().for_each(|limb| *limb = -*limb);
-            }
-            let limbs = positive.carried();
-            let Some(top) = limbs.iter().rposition(|&limb| limb != 0) else {
-                return 0.0;
-            };
-            (top.saturating_sub(2)..=top)
-                .map(|k| {
-                    let half = 2f64.powi(16 * k as i32 - 537);
-                    limbs[k] as f64 * half * half
-                })
-                .sum()
-        }
-    }
-
-    #[test]
-    fn test_exact_sums_are_exact() {
-        let sum = Exact::of([1e300, 1.0, -1e300, 5e-324]);
-        assert_eq!(1, sum.minus(1.0).sign());
-        assert_eq!(0, sum.minus(1.0).minus(5e-324).sign());
-        assert_eq!(-1, sum.minus(1.0 + f64::EPSILON).sign());
-        for x in [5e-324, 1e-310, 0.1, 3.0, f64::MAX] {
-            assert!((Exact::of([-x]).size() / x - 1.0).abs() < 1e-8, "{x}");
-        }
-    }
-
-    /// xorshift64
-    struct Random(u64);
-
-    impl Random {
-        fn bits(&mut self) -> u64 {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            self.0
-        }
-
-        /// From 0 to 1.
-        fn unit(&mut self) -> f64 {
-            (self.bits() >> 11) as f64 * 2f64.powi(-53)
-        }
-    }
 
     macro_rules! reduction_tests {
         ($module:ident, $T:ident) => {

@@ -4,10 +4,11 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **More reductions:** `dot` and `@`, `cumsum`, `std` and `var`. `dot` can track its errors
-  as `sum` does (`notes/summation.md`), with a fused multiply-add for those of the
-  products. The mean occurs many times in `var`, which makes a naive interval too wide.
 - **More for `flint_array`:** pickling and `copy`.
+- **More reductions:** `cumsum`, `std` and `var`. The mean occurs many times in `var`, which
+  makes a naive interval too wide.
+- **Faster products of large matrices:** threads, or midpoints and radii with numpy's own `@`,
+  which gives wider intervals and so would be a separate function.
 
 ## Before a release
 

@@ -5,7 +5,8 @@
 rounds outward only where it hardly shows. A million exact numbers then give an interval
 2 ULP wide, and the exact sum is still guaranteed to be in it.
 
-The code is `Tracked` in `crates/jef-flint/src/nd/reduce.rs`.
+The code is `Tracked` in `crates/jef-flint/src/nd/reduce.rs`. `dot` and `@` do the same with products,
+which is [further down](#products-dot-and-).
 
 ## The problem
 
@@ -178,3 +179,104 @@ def lower(numbers):
 exact sum correctly. The idea goes back to Kahan, Knuth, and Neumaier. What is added here is only
 that the errors are rounded in a known direction, which turns a good estimate into a
 guarantee.
+
+# Products: `dot` and `@`
+
+**In short:** a dot product adds up products, and each product is rounded too. What that
+rounding loses can also be calculated exactly. It goes into the same sum of errors, and
+the result is as narrow as that of `sum`.
+
+The code is in `crates/jef-flint/src/nd/product.rs`.
+
+## What a product loses
+
+For two floats `x` and `y`, let `p` be `x * y` rounded to the nearest float. The exact product
+has up to twice as many digits, and what is missing, `x * y - p`, fits into a float again.
+A **fused multiply-add** (FMA) calculates `x * y + z` and rounds only once, at the end. So
+`fma(x, y, -p)` gives the missing part, without any rounding at all.
+
+With three decimal digits: 1.23 * 4.56 is exactly 5.6088. Rounded, `p` is 5.61, and the FMA
+gives -0.0012.
+
+## Which product?
+
+For flints there are four products, because the signs decide which bounds belong together.
+The lower bound of `[al, au] * [bl, bu]` is the smallest of `al*bl`, `al*bu`, `au*bl` and `au*bu`.
+
+1. **`p` is the smallest of the four rounded products.** Rounding never changes the order of two
+   numbers, it can only make them equal. So `p` is also the exact smallest product, rounded.
+2. **But two different products can round to the same `p`,** and then it isn't clear which of them
+   is smaller. So take `fma(x, y, -p)` of all four pairs, and the smallest of these. That is the
+   exact smallest product minus `p`, whichever pair it came from.
+
+Then `p` is added to `s` as before, and `E` takes two losses, that of the addition and that of the
+product, with one step down after each. The upper bound is the lower bound of the negated
+products.
+
+## Why the true answer is always inside
+
+As for `sum`: `s` plus all that was lost is exactly the sum of the smallest products, and `E` is never
+above what was lost. The true answer can't be below the sum of the smallest products.
+
+**Very small products are the one exception to "exactly".** There is no float between 0 and
+5e-324, so if a product has digits below that, the FMA has to round as well. Let `q` be
+5e-324. All floats are whole multiples of `q`, and the FMA is off by at most `q/2`. The step down
+after adding covers this too:
+
+- **If `E + e` fits into a float,** the addition is exact, and the step down is at least `q`. That is
+  more than `q/2`.
+- **If it doesn't fit,** it lies between two neighbouring floats. It is a multiple of `q`, so the
+  neighbours are at least `2q` apart. Call that distance `d`. The addition rounds to one of
+  them, at most `d/2` too high, and the step down moves by `d`. What is left is at least
+  `d/2`, so at least `q`, which again is more than `q/2`.
+
+So nothing needs to be added for them, and the tests check it with exact arithmetic.
+
+## Why it stays narrow
+
+With `S` now the sum of the sizes of the products, and `n` of them: each addition loses at most
+`u * S`, and all products together lose at most `u * S`. There are two steps for each product,
+and a few more because eight sums run side by side and are padded with zeros. As for `sum`, this
+gives, on each side,
+
+    3 ULP + 8 (n + 8)² u² S + 4 (n + 8) * 5e-324
+
+## Where it stops working, and what happens then
+
+- **Overflow, infinity and NaN:** as in `sum`, that bound is calculated again with plain `*` and `+`,
+  and the other bound stays narrow. Once `s` is infinite or NaN it never becomes finite again,
+  so this can't be missed, whatever `E` is.
+- **Infinity times 0** is NaN, and `*` skips it among the four products. Here only the first product
+  is checked, and the four are compared one after the other, which skips a NaN in any other
+  place. Comparing them in pairs is wrong: a NaN can replace the smallest number in one
+  pair and then be skipped itself. The tests found that.
+- **`f32` needs no FMA.** The product of two `f32` is exact as `f64`.
+- **`a @ a` doesn't know that both sides are the same.** For `[-1, 1]` it gives `[-1, 1]`, although a
+  square is never negative. `a * a` does the same.
+
+## The processor's FMA
+
+Processors for PCs have had an FMA since about 2013, but a program for every x86-64 can't
+assume one. So the code asks the processor once for each call, and then uses a version
+that was compiled for it. Otherwise the FMA is calculated in software. **Both give the same bits,**
+because an FMA is defined exactly, and the tests compare them.
+
+Dekker's splitting gives the same loss with 17 ordinary operations. It was 20% faster than the
+software FMA in a trial, but it overflows for numbers above 1e300, and takes more care for tiny
+ones.
+
+## Measured
+
+Widths in ULP of the result, for a million products (2026-12-27):
+
+| | `a @ b` | `(a * b).sum()` | one by one with `*` and `+` |
+|---|---|---|---|
+| exact numbers from 0 to 1 | 2 | 5 | 1,300,124 |
+| exact numbers from -1 to 1 | 2 | 2804 | 1,530,067 |
+| 0 to 1, after `from_numpy` | 7 | 10 | 1,301,211 |
+| -1 to 1, after `from_numpy` | 5210 | 8012 | 820,386 |
+
+In the last two rows most of the width of `a @ b` is that of the inputs, so it is real.
+
+Each product takes 5.1 ns with the processor's FMA, in a `dot` of a million. In Rust, a `dot` of
+1000 took 5.5 ns for each with it, and 30 ns without.

@@ -148,6 +148,7 @@ since they are likely common operations when working in 3D with homogenous coord
 [x] Broadcasting by numpy's rule
 [x] Elementary functions, with the same broadcasting
 [x] Selecting places along an axis or by a mask, to read and to write
+[x] dot and matmul for the ND types, with tracked errors
 [x] Reductions: sum, prod, mean, min and max, over all elements or along axes
 [_] Linear algebra
 
@@ -202,6 +203,9 @@ and array types, with broadcasting as appropriate for two-input functions.
     top of the repo.
     A future `no_std` version has to deal with the `pxfm` dependency at that time: 0.2.4
     doesn't declare `no_std`.
+    `dot` and `matmul` ask for the processor's FMA with `is_x86_feature_detected!`, which
+    needs `std`. Without it they would use the slow version, which needs an `fma` from
+    somewhere, such as the `libm` crate.
     Scalar Flint<T>: is_nan/infinite/finite, abs, sqrt, cbrt, powf, hypot,
     exp/exp2/exp_m1, ln/log2/log10/ln_1p/log, sin/cos/tan, asin/acos/atan/atan2,
     sinh/cosh/tanh, asinh/acosh/atanh.
