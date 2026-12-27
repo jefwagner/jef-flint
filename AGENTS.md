@@ -23,14 +23,14 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (513 tests). Its `+ - * /` contain the exact result, also
+core crate works (533 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
-from lists and from and to numpy, numpy's broadcasting and indexing, and `sum`, `prod`,
-`mean`, `min` and `max` (732 tests). Nothing is released. Next: `dot` and `@`; see
-`backlog.md`.
+from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
+`mean`, `min` and `max`, and `dot` and `@` (747 tests). Nothing is released. Next:
+pickling and `copy`; see `backlog.md`.
 
 ## System layout
 
@@ -56,7 +56,8 @@ from lists and from and to numpy, numpy's broadcasting and indexing, and `sum`, 
   (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`),
   `test_functions.py` (elementary functions, powers and lists),
   `test_broadcast.py` (arrays of different shapes), `test_reduce.py` (`sum`,
-  `prod`, `mean`, `min` and `max`) and `test_select.py` (masks and integer arrays).
+  `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays) and
+  `test_matmul.py` (`@` and `dot`).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -72,7 +73,7 @@ from lists and from and to numpy, numpy's broadcasting and indexing, and `sum`, 
   design of the n-dimensional arrays and their binding,
   `notes/elementary-functions.md` the rules and the survey of the elementary
   functions, `notes/arithmetic.md` which laws of arithmetic hold and where not,
-  `notes/summation.md` why `sum` stays narrow and still contains the exact sum. `notes/from-control/`
+  `notes/summation.md` why `sum`, `dot` and `@` stay narrow and still contain the exact result. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -93,7 +94,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 513 passed, all in the core; needs a C compiler
+cargo test --workspace     # 533 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -115,7 +116,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 732 passed; rebuilds first if a Rust source changed
+uv run pytest              # 747 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -170,7 +171,8 @@ scalar/array broadcasting), `linalg.rs` (4×4 linear algebra, `IDENTITY_4X4`),
 `math.rs` (elementary functions), `math_lib.rs` (the floating point library
 under them, `pxfm`), `math_survey.rs` (tests them against CORE-MATH), `domain_test.rs` (tests of division and `log` at the edge of their domains, and of the laws of arithmetic), `nd/` (the `ND` types: `mod.rs` owned types
 and `FlintND`, `shape.rs`, `view.rs`, `arith.rs`, `cmp.rs`, `fmt.rs`, `math.rs`,
-`reduce.rs` with `sum` and the other reductions, `select.rs` with selections).
+`reduce.rs` with `sum` and the other reductions, `product.rs` with `dot` and `matmul`,
+`select.rs` with selections, `exact.rs` with exact arithmetic for the tests).
 `survey/check.py` checks them against mpmath.
 Deps: `num-traits`, `ryu`, `pxfm`, and `core-math` (C) for the tests only;
 edition 2024.

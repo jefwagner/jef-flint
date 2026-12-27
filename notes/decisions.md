@@ -85,3 +85,11 @@ Decided by jef later:
     was considered for it and rejected: it has neither index arrays nor masks, stores one
     block of elements where flints need two, and brings five crates. Converting to and
     from it could still be an optional feature one day. Details: `notes/nd-arrays.md`.
+22. **`dot` and `@` track the errors of products too** (2026-12-27), with a fused multiply-add
+    (FMA). So a dot product is as narrow as a sum. The code asks the processor for an FMA
+    when it runs, and gives the same bits without one, about 6 times as slowly. Rejected:
+    Dekker's splitting, which is slower than the processor's FMA and overflows for large
+    numbers, and products by midpoint and radius with numpy's fast `@`, which give wider
+    intervals. jef accepted that large matrices are far slower than numpy's. `a.dot(b)` is
+    `@` for at most two dimensions and refuses more, because numpy's `dot` combines the
+    axes of stacks differently. Details: `notes/summation.md`.

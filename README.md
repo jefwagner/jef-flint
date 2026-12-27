@@ -120,6 +120,19 @@ The exact sum is still guaranteed to be inside. [How that works](notes/summation
 a read. `min` is the interval of the true minimum, which needn't be one of the elements: for
 `[0, 4]` and `[1, 2]` it is `[0, 2]`.
 
+`a @ b` is the matrix product, with numpy's rules for shapes, and `a.dot(b)` is the same for one and
+two dimensions. They stay narrow in the same way:
+
+```python
+>>> m = flint_array.from_list([[1, 2], [3, 4]])
+>>> m @ m
+[[7.0, 10.0], [15.0, 22.0]]
+>>> m[0] @ m[1] == 11
+True
+```
+
+Large matrices are much slower than in numpy: two of 1000×1000 take about 5 seconds.
+
 ## What is a flint?
 
 In floating point, `0.2*3 == 0.6` is false. A flint stores a lower and an

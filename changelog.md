@@ -2,6 +2,17 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-27: `dot` and `@`
+
+- **`a @ b`** by numpy's rules, also with numpy arrays and stacks of matrices, and
+  **`a.dot(b)`** for one and two dimensions.
+- **The results stay narrow,** because the rounding errors of the products are tracked too:
+  2 ULP for a million exact products.
+- **The processor's FMA** is used if it has one. The results are the same without.
+- **In Rust:** `dot` and `matmul` on the `ND` types, and `Shape::matmul`.
+
+Tests: 533 in Rust and 747 in Python.
+
 ## 2026-12-27: indexing with masks and integer arrays
 
 - **`a[a > 0]`, `a[[0, 2]]`, `a[rows, cols]` and `a[:, None]`** work, to read and to assign, by
