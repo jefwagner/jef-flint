@@ -2,6 +2,17 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-27: pickling and copying
+
+- **Flints and flint arrays can be pickled,** with every protocol and bit for bit, also between
+  numpy 1 and 2. So they work with `multiprocessing`.
+- **`a.copy()`, `copy.copy` and `copy.deepcopy`** work. An array and its copy share the bounds
+  until one of them is changed.
+- **`flint.from_bounds(lb, ub)`** makes a flint with exactly these bounds, and Rust has
+  `Flint::from_bounds`.
+
+Tests: 534 in Rust and 858 in Python.
+
 ## 2026-12-27: `dot` and `@`
 
 - **`a @ b`** by numpy's rules, also with numpy arrays and stacks of matrices, and

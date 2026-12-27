@@ -55,8 +55,17 @@ pub fn bounds_array<'py>(
     data: Arc<FlintNDVec<f64>>,
     upper: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let bounds = Bound::new(py, PyBounds::new(data, upper))?;
-    py.import("numpy")?.call_method1("asarray", (bounds,))
+    py.import("numpy")?
+        .call_method1("asarray", (bounds(py, data, upper)?,))
+}
+
+/// The lower or upper bounds of an array, as a read-only buffer that is not a copy.
+pub fn bounds(
+    py: Python<'_>,
+    data: Arc<FlintNDVec<f64>>,
+    upper: bool,
+) -> PyResult<Bound<'_, PyBounds>> {
+    Bound::new(py, PyBounds::new(data, upper))
 }
 
 #[pymethods]

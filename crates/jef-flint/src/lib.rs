@@ -129,6 +129,17 @@ impl<'a, T> Flint<T> {
 }
 
 impl<T: Copy> Flint<T> {
+    /// A flint with exactly these bounds, which are not widened.
+    ///
+    /// Gives `None` if they are not an interval: if `lb > ub`, if only one is NaN, or if
+    /// both are the same infinity.
+    pub fn from_bounds(lb: T, ub: T) -> Option<Self>
+    where
+        T: num_traits::Float,
+    {
+        nd::bounds_are_valid(&[lb], &[ub]).then_some(Flint { lb, ub })
+    }
+
     /// The lower bound of the interval
     pub fn lb(&self) -> T {
         self.lb
@@ -260,6 +271,34 @@ mod tests {
             ub: -1.0_f64,
         };
         assert_eq!((b.lb(), b.ub()), (-2.0, -1.0));
+    }
+
+    #[test]
+    fn test_flint_from_bounds() {
+        const INF: f64 = f64::INFINITY;
+        for (lb, ub) in [
+            (1.0, 2.0),
+            (0.1, 0.1),
+            (-INF, INF),
+            (f64::MAX, INF),
+            (0.0, -0.0),
+        ] {
+            let a = Flint::from_bounds(lb, ub).unwrap();
+            assert_eq!(
+                (lb.to_bits(), ub.to_bits()),
+                (a.lb.to_bits(), a.ub.to_bits())
+            );
+        }
+        assert!(Flint::from_bounds(f32::NAN, f32::NAN).unwrap().is_nan());
+        for (lb, ub) in [
+            (2.0, 1.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+            (INF, INF),
+            (-INF, -INF),
+        ] {
+            assert!(Flint::from_bounds(lb, ub).is_none());
+        }
     }
 
     #[test]

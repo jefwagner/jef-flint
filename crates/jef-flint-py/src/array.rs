@@ -13,7 +13,7 @@ use crate::list::array_from_list;
 use crate::operand::{self, Arithmetic, Binary, Operand, binary, compare, power};
 use crate::reduce::{Options, Reduction, reduce};
 use crate::select::{ArrayKey, Selection, does_not_fit, wrong_index};
-use crate::{export, numpy};
+use crate::{export, numpy, pickle};
 
 /// Arrays with more elements than this print only their shape.
 const MAX_PRINTED: usize = 100;
@@ -26,7 +26,8 @@ const MAX_PRINTED: usize = 100;
 ///
 /// Arithmetic and comparison are elementwise, with numpy's broadcasting. Slices
 /// are copies: assigning to one does not change the array it came from. `a += b`
-/// makes a new array too, which is bigger if `b` is.
+/// makes a new array too, which is bigger if `b` is. `a.copy()` gives an independent
+/// copy, and arrays can be pickled.
 ///
 /// Masks, integer arrays, lists and None work as an index, as in numpy:
 /// `a[a > 0]` has the elements that are certainly above 0. If an index has a place
@@ -42,7 +43,7 @@ impl PyFlintArray {
         PyFlintArray(Mutex::new(data))
     }
 
-    fn from_core(array: FlintNDVec<f64>) -> Self {
+    pub fn from_core(array: FlintNDVec<f64>) -> Self {
         Self::new(Arc::new(array))
     }
 
@@ -286,6 +287,28 @@ impl PyFlintArray {
     #[staticmethod]
     fn from_bounds(lb: &Bound<'_, PyAny>, ub: &Bound<'_, PyAny>) -> PyResult<Self> {
         numpy::array_from_bounds(lb, ub).map(Self::from_core)
+    }
+
+    // ---- Copying and pickling ----
+
+    /// An independent copy: writing to one array doesn't change the other.
+    ///
+    /// This takes no time, whatever the size, because the two share their bounds at
+    /// first. The first write to either then copies all the bounds.
+    fn copy(&self) -> Self {
+        Self::new(self.data())
+    }
+
+    fn __copy__(&self) -> Self {
+        self.copy()
+    }
+
+    fn __deepcopy__(&self, _memo: &Bound<'_, PyAny>) -> Self {
+        self.copy()
+    }
+
+    fn __reduce_ex__<'py>(&self, py: Python<'py>, protocol: i64) -> PyResult<Bound<'py, PyTuple>> {
+        pickle::reduce_array(py, self, protocol)
     }
 
     // ---- Export ----

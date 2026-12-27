@@ -6,6 +6,8 @@ and lists, and always give a flint or a flint_array.
 
 from ._jef_flint import (
     __version__,
+    _array_from_pickle,  # noqa: F401 (pickles refer to it by this name)
+    _flint_from_pickle,  # noqa: F401
     acos,
     acosh,
     asin,

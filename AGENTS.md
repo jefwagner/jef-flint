@@ -23,14 +23,14 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (533 tests). Its `+ - * /` contain the exact result, also
+core crate works (534 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
-`mean`, `min` and `max`, and `dot` and `@` (747 tests). Nothing is released. Next:
-pickling and `copy`; see `backlog.md`.
+`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (858 tests). Nothing is
+released. Next: `cumsum`, `std` and `var`; see `backlog.md`.
 
 ## System layout
 
@@ -49,15 +49,16 @@ pickling and `copy`; see `backlog.md`.
   methods), `list.rs` (reading lists), `numpy.rs` (reading numpy values),
   `reduce.rs` (the arguments and errors of `sum` and the like), `select.rs`
   (indexing with masks, integer arrays and `None`), `export.rs`
-  (lending the bounds to numpy).
+  (lending the bounds to numpy), `pickle.rs` (the format of pickles).
 - `python/jef_flint/` — the Python package, which re-exports the compiled
   module. Development builds put the `.so` here (gitignored).
 - `tests/` — the pytest suite, which tests the binding: `test_import.py`
   (version), `test_scalar.py` (`flint`), `test_array.py` (`flint_array`),
   `test_functions.py` (elementary functions, powers and lists),
   `test_broadcast.py` (arrays of different shapes), `test_reduce.py` (`sum`,
-  `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays) and
-  `test_matmul.py` (`@` and `dot`).
+  `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays),
+  `test_matmul.py` (`@` and `dot`) and `test_pickle.py` (pickles, which must keep loading,
+  and copies).
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -94,7 +95,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 533 passed, all in the core; needs a C compiler
+cargo test --workspace     # 534 passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -116,7 +117,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 747 passed; rebuilds first if a Rust source changed
+uv run pytest              # 858 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 

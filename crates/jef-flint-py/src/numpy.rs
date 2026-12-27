@@ -10,7 +10,7 @@ use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyByteArray, PyTuple, PyType};
+use pyo3::types::{PyByteArray, PyFloat, PyInt, PyTuple, PyType};
 
 /// The class `numpy.<name>`, imported once.
 macro_rules! numpy_class {
@@ -162,12 +162,42 @@ pub fn array_from_bounds(
     if Shape::new(&shape).is_none() {
         return Err(shape_too_big(&shape));
     }
-    FlintNDVec::from_bounds(lb, ub, &shape).ok_or_else(|| {
-        PyValueError::new_err(
-            "not every pair of bounds is an interval: each needs lb <= ub, or NaN in both, \
-             and can't be the same infinity twice",
-        )
-    })
+    FlintNDVec::from_bounds(lb, ub, &shape).ok_or_else(not_intervals)
+}
+
+/// The error for bounds that are no intervals.
+pub fn not_intervals() -> PyErr {
+    PyValueError::new_err(
+        "not every pair of bounds is an interval: each needs lb <= ub, or NaN in both, \
+         and can't be the same infinity twice",
+    )
+}
+
+/// A Python float, a numpy float64 or float32, or an integer that a float holds exactly,
+/// as that float.
+///
+/// Raises `ValueError` for other integers, and `TypeError` for anything else.
+pub fn exact_float(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if let Ok(x) = obj.cast::<PyFloat>() {
+        return Ok(x.value());
+    }
+    if is_numpy_scalar(obj)? {
+        Number::of(obj)?; // raises the error for unsupported dtypes
+        return exact_float(&obj.call_method0("item")?);
+    }
+    let Ok(i) = obj.cast::<PyInt>() else {
+        return Err(PyTypeError::new_err(format!(
+            "a bound must be a float or an integer, not '{}'",
+            obj.get_type().name()?
+        )));
+    };
+    match i.extract::<f64>() {
+        // Python compares the two exactly
+        Ok(x) if i.as_any().eq(x)? => Ok(x),
+        _ => Err(PyValueError::new_err(
+            "a float can't hold this integer exactly, and rounding would move the bound",
+        )),
+    }
 }
 
 /// An array from the bounds of elements of a `flint_array`, which are intervals.

@@ -4,7 +4,6 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-- **More for `flint_array`:** pickling and `copy`.
 - **More reductions:** `cumsum`, `std` and `var`. The mean occurs many times in `var`, which
   makes a naive interval too wide.
 - **Faster products of large matrices:** threads, or midpoints and radii with numpy's own `@`,
@@ -12,6 +11,8 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Before a release
 
+- **The format of pickles is fixed from then on** (decision 23). Look at it once more, and add
+  stored pickles to `tests/test_pickle.py` if it has changed.
 - **The licence of `pxfm`** (BSD-3-Clause or Apache-2.0) has to go into every
   wheel, because the compiled module contains it.
 - **Run the elementary functions' survey** on Windows, macOS and ARM, at least the

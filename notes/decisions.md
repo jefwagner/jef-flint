@@ -93,3 +93,10 @@ Decided by jef later:
     intervals. jef accepted that large matrices are far slower than numpy's. `a.dot(b)` is
     `@` for at most two dimensions and refuses more, because numpy's `dot` combines the
     axes of stacks differently. Details: `notes/summation.md`.
+23. **A pickle holds the raw bounds, and no numpy objects** (2026-12-27). An array is a format
+    number, its shape, and the bytes of both bounds in little-endian order. numpy arrays in the
+    pickle would need less code, but numpy 1.23 can't load those that numpy 2 made. Loading
+    checks everything, so damaged data never makes a broken array. From the first release on,
+    pickles keep loading in all later versions. `flint.from_bounds` is public, and refuses
+    an integer that a float can't hold, because rounding would move the bound. Details:
+    `notes/nd-arrays.md`.

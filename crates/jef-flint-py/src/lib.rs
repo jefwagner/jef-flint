@@ -11,6 +11,7 @@ mod functions;
 mod list;
 mod numpy;
 mod operand;
+mod pickle;
 mod reduce;
 mod scalar;
 mod select;
@@ -28,6 +29,7 @@ mod _jef_flint {
     #[pymodule_init]
     fn init(m: &Bound<'_, PyModule>) -> PyResult<()> {
         crate::functions::add_to(m)?;
+        crate::pickle::add_to(m)?;
         m.add("__version__", env!("CARGO_PKG_VERSION"))
     }
 }
