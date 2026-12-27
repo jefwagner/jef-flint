@@ -225,3 +225,43 @@ Speed from Python for float64 (best of 7), in ms. Assigning is with an array:
 | 2 elements of a flat million | 0.007 | 0.001 | 0.007 | 0.001 |
 
 Writing with a key that has no shortcut takes time in proportion to the longest axis.
+
+Pickling (2026-12-27), in `pickle.rs` of the binding. A pickle says which function to call for
+loading, and with which arguments:
+
+- **A flint:** `jef_flint._flint_from_pickle(lb, ub)`, with two Python floats.
+- **An array:** `jef_flint._array_from_pickle(1, shape, lb, ub)`.
+  - `1` is the number of this format. For any other number loading raises `ValueError`.
+  - `shape` is a tuple of integers, at most 8.
+  - `lb` and `ub` are the bounds as float64, little-endian, in row-major order, 8 bytes for
+    each element and nothing else. They are `bytes`, or from protocol 5 on a `PickleBuffer`, which
+    pickle writes as `bytes` itself unless there is a `buffer_callback`.
+
+What to keep in mind when changing it:
+
+- **After the first release, the two names and what they do with these arguments can't change,**
+  because old pickles use them. A new format gets a new number, and the old one still has to load.
+  `tests/test_pickle.py` has stored pickles for that: add to them, never replace them.
+- **The functions say that their module is `jef_flint`,** or pickle would write the name of the
+  compiled module, `jef_flint._jef_flint`.
+- **Both bounds come from one snapshot** of the array, so a write can't fall between them.
+- **Loading always copies,** and accepts any contiguous buffer. PyO3 marks its way to read a
+  buffer without copying as unsound, because other code could change it meanwhile. So the bytes are
+  copied once more.
+- **On a big-endian machine** the bytes are swapped, and never go out of band. This is not
+  tested, because there is no such machine here.
+
+Copies share the bounds through the `Arc`, as `.lb` and `.ub` do. The first write to an array
+whose bounds are shared copies them all, in `Arc::make_mut`.
+
+Speed for a `(1000, 1000)` array, which has 16 MB of bounds, in ms:
+
+| | `flint_array` | numpy, 16 MB |
+|---|---|---|
+| `pickle.dumps`, protocol 5 | 11 | 10 |
+| `pickle.dumps`, protocol 4 | 14 | 11 |
+| `pickle.loads` | 20 | 1.4 |
+| `a.copy()` | 0.0001 | 1.3 |
+
+Loading checks each pair of bounds and copies twice, where numpy keeps the memory that pickle
+made. `a.copy()` takes 0.1 µs for any size.

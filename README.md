@@ -133,6 +133,24 @@ True
 
 Large matrices are much slower than in numpy: two of 1000×1000 take about 5 seconds.
 
+Flints and arrays can be pickled, so they also work with `multiprocessing`. Every bound comes
+back exactly. `a.copy()` gives an independent array, and takes no time until one of the two is
+changed:
+
+```python
+>>> import pickle
+>>> b = pickle.loads(pickle.dumps(a))
+>>> c = a.copy()
+>>> c[0] = 5
+>>> print((a == b).all())
+True
+```
+
+Pickles made by a released version will load in all later ones. Until the first release the
+format can still change. As with every pickle, only load data that you trust.
+
+`flint.from_bounds(1, 2)` makes a flint with exactly these bounds.
+
 ## What is a flint?
 
 In floating point, `0.2*3 == 0.6` is false. A flint stores a lower and an

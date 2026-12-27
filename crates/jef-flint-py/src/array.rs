@@ -26,7 +26,8 @@ const MAX_PRINTED: usize = 100;
 ///
 /// Arithmetic and comparison are elementwise, with numpy's broadcasting. Slices
 /// are copies: assigning to one does not change the array it came from. `a += b`
-/// makes a new array too, which is bigger if `b` is.
+/// makes a new array too, which is bigger if `b` is. `a.copy()` gives an independent
+/// copy, and arrays can be pickled.
 ///
 /// Masks, integer arrays, lists and None work as an index, as in numpy:
 /// `a[a > 0]` has the elements that are certainly above 0. If an index has a place

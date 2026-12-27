@@ -276,12 +276,27 @@ mod tests {
     #[test]
     fn test_flint_from_bounds() {
         const INF: f64 = f64::INFINITY;
-        for (lb, ub) in [(1.0, 2.0), (0.1, 0.1), (-INF, INF), (f64::MAX, INF), (0.0, -0.0)] {
+        for (lb, ub) in [
+            (1.0, 2.0),
+            (0.1, 0.1),
+            (-INF, INF),
+            (f64::MAX, INF),
+            (0.0, -0.0),
+        ] {
             let a = Flint::from_bounds(lb, ub).unwrap();
-            assert_eq!((lb.to_bits(), ub.to_bits()), (a.lb.to_bits(), a.ub.to_bits()));
+            assert_eq!(
+                (lb.to_bits(), ub.to_bits()),
+                (a.lb.to_bits(), a.ub.to_bits())
+            );
         }
         assert!(Flint::from_bounds(f32::NAN, f32::NAN).unwrap().is_nan());
-        for (lb, ub) in [(2.0, 1.0), (f64::NAN, 1.0), (1.0, f64::NAN), (INF, INF), (-INF, -INF)] {
+        for (lb, ub) in [
+            (2.0, 1.0),
+            (f64::NAN, 1.0),
+            (1.0, f64::NAN),
+            (INF, INF),
+            (-INF, -INF),
+        ] {
             assert!(Flint::from_bounds(lb, ub).is_none());
         }
     }
