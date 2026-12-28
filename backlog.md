@@ -4,21 +4,15 @@ Ideas and known problems, most important first. Triaged in planning.
 
 ## Next
 
-The release comes first; see below.
-
 - **More reductions:** `cumsum`, `std` and `var`. The mean occurs many times in `var`, which
   makes a naive interval too wide.
 - **Faster products of large matrices:** threads, or midpoints and radii with numpy's own `@`,
   which gives wider intervals and so would be a separate function.
 
-## Before a release
+## Releasing
 
-- **The rest of `notes/releasing.md`.**
-
-## After the release
-
-- **Publish the crate from `release.yml` too,** with a trusted publisher. crates.io allows that only once the crate
-  exists.
+- **Publish the crate from `release.yml` too,** with a trusted publisher. jef has to add that on crates.io first, which is
+  possible now that the crate exists. Then no version needs a token any more.
 
 ## Small
 
