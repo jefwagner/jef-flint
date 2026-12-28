@@ -30,8 +30,8 @@ every test of the survey in `notes/elementary-functions.md`. From Python (3.11 a
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
 `mean`, `min` and `max`, `dot` and `@`, and pickling and copying (861 tests). Both
-packages are ready for 0.1.0, but nothing is released. Next: CI that builds and tests the
-wheels, then the release; see `backlog.md` and `notes/releasing.md`.
+packages are ready for 0.1.0, but nothing is released. CI tests
+them on Linux, macOS and Windows. Next: documentation with Sphinx, then the release; see `backlog.md` and `notes/releasing.md`.
 
 ## System layout
 
@@ -62,6 +62,8 @@ wheels, then the release; see `backlog.md` and `notes/releasing.md`.
   and copies) and `test_licenses.py`.
 - `THIRD-PARTY-LICENSES.md` — the licences of all the code in the wheel. After changing a
   dependency or the toolchain, run `python3 scripts/third_party_licenses.py`, which writes it.
+- `ci/` — the scripts that GitHub Actions runs, and their tests (`test_ci.py`). The
+  workflows are in `.github/workflows/`, which agents can't push to. See `notes/ci.md`.
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -78,7 +80,8 @@ wheels, then the release; see `backlog.md` and `notes/releasing.md`.
   `notes/elementary-functions.md` the rules and the survey of the elementary
   functions, `notes/arithmetic.md` which laws of arithmetic hold and where not,
   `notes/summation.md` why `sum`, `dot` and `@` stay narrow and still contain the exact result,
-  `notes/releasing.md` the steps for publishing. `notes/from-control/`
+  `notes/ci.md` what CI runs and how to change it, `notes/releasing.md` the steps for
+  publishing. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -122,6 +125,7 @@ against it; use `-p` as below.
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
 uv run pytest              # 861 passed; rebuilds first if a Rust source changed
+uv run pytest ci           # 20 passed: the scripts for CI
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -131,18 +135,12 @@ If the version tests fail after the version goes *back* to one built before
 
 numpy 2 is the main target, and `uv.lock` holds it. numpy 1 is supported from
 1.23.2, so a change to the binding must also pass there. To check a wheel,
-install it in clean venvs with the oldest numpy, the first numpy 2 and the
-newest, and run the tests from outside the repo, so that they import the wheel
-and not `python/`:
+run this. It installs the wheel in clean venvs with the oldest numpy, the first
+numpy 2 and the newest, and runs the tests from outside the repo, so that they
+import the wheel and not `python/`. The folder must hold only one wheel.
 
 ```sh
-t=$(mktemp -d) && mkdir $t/repo && cp -r Cargo.toml tests $t/repo
-for v in "3.11 numpy==1.23.2" "3.12 numpy==2.0.*" "3.14 numpy>=2"; do
-  p=${v% *}; n=${v#* }
-  uv venv -p $p $t/$p
-  uv pip install -p $t/$p/bin/python target/wheels/*.whl "$n" pytest
-  (cd $t/repo && $t/$p/bin/python -m pytest -q tests)
-done
+uv run --no-project -p 3.12 ci/install_and_test.py wheel target/wheels
 ```
 
 ## Rust crate conventions (`crates/jef-flint`)
@@ -305,7 +303,8 @@ Hygiene, not a boundary: the real `gh` is reachable by path, which the global
 rules forbid.
 
 The PAT has **no Workflows permission**, so a push that changes
-`.github/workflows/` is refused; jef makes such changes on the host. If a git
+`.github/workflows/` is refused; jef makes such changes on the host (`notes/ci.md`). It can
+read Actions, so `gh run list` and `gh run view` are for looking at CI. If a git
 command prompts interactively, something is misconfigured: stop and say so.
 
 ### Branches
@@ -328,9 +327,10 @@ command prompts interactively, something is misconfigured: stop and say so.
   unprotected branches are still possible, hence worktrees and branches.
 - **Spend.** `spend.py` reports and refuses; nothing else interrupts. Treat a
   non-zero `spend.py` exit as a stop signal.
-- **Publishing.** Nothing here publishes: there is no CI and no PyPI or
-  crates.io credential, and none may be added. jef publishes, as
-  `notes/releasing.md` says. The repo is public, so anything pushed is too.
+- **Publishing.** This container has no PyPI or crates.io credential, and none may be
+  added. But the PAT can push tags, and a tag `v*` starts a release to PyPI. What stops an
+  agent is that GitHub then waits for jef's approval. **Never push a tag.** jef publishes,
+  as `notes/releasing.md` says. The repo is public, so anything pushed is too.
 
 ## Git
 

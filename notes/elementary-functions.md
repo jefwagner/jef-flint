@@ -189,8 +189,8 @@ What this does not show:
 - **It is not a proof for f64.** There are too many inputs to try them all. An
   error over 1 ULP would have to hide from the random points and from the known
   hardest cases.
-- **Only x86-64 Linux was tested.** `pxfm` doesn't use the platform's math
-  library, so other systems should agree, but nobody has checked.
+- **The full survey was only run on x86-64 Linux.** The small sample in the normal
+  tests also passes on ARM Linux, macOS and Windows; CI runs it there.
 - **`log`** was compared with a reference that is itself rounded, and exactly only
   in the sample for mpmath.
 

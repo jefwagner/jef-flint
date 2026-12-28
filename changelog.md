@@ -2,6 +2,16 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-28: CI and publishing
+
+- **Workflows for GitHub Actions** build and test the wheels on Linux (x86-64 and ARM), macOS (Intel and
+  Apple Silicon) and Windows, and try the newest nightly. All of it passes, also the sample
+  of the elementary functions on every platform. The upload has not been tried yet.
+- **`release.yml`** publishes to TestPyPI when started by hand on `main`, and to PyPI for a tag `v*` on `main`.
+- **`ci/`** has the scripts for this. `notes/ci.md` describes it.
+
+Tests: 532 and 8 doc tests in Rust, 861 in Python, and 20 for the scripts.
+
 ## 2026-12-28: ready for 0.1.0
 
 - **Both packages can be published:** `cargo publish --dry-run` passes, and the wheel and the source

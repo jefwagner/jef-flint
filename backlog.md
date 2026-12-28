@@ -13,11 +13,18 @@ The release comes first; see below.
 
 ## Before a release
 
-- **CI that builds and tests the wheels,** for Linux (`manylinux`, x86-64 and ARM), macOS and Windows,
-  with the sample of the elementary functions' survey on each. Only x86-64 Linux has been tested. It
-  also builds the crate with the newest nightly, and publishes to TestPyPI and PyPI without tokens.
-  Agents can't push workflow files, so jef has to push them.
+In this order:
+
+- **Documentation with Sphinx, on GitHub Pages:** reference pages from the docstrings, and text on getting started, what
+  `==` and `<` mean, coming from numpy, coming from numpy-flint, and why results stay narrow (much of that is in
+  `notes/`). Its address goes in `[project.urls]` before publishing, because those links are fixed for each version.
+  The Rust docs need nothing: docs.rs builds them.
 - **The rest of `notes/releasing.md`.**
+
+## After the release
+
+- **Publish the crate from `release.yml` too,** with a trusted publisher. crates.io allows that only once the crate
+  exists.
 
 ## Small
 
