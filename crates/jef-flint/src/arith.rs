@@ -1646,6 +1646,7 @@ macro_rules! impl_row_col_wise {
                 (Simd::from_array(lb), Simd::from_array(ub))
             }
 
+            /// Adds `rhs[i]` to every element of row `i`. The array is a row-major 4×4 matrix.
             pub fn row_wise_add(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::row_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1653,6 +1654,7 @@ macro_rules! impl_row_col_wise {
                 FlintArray { lb: (slb + rlb).nd().to_array(), ub: (sub + rub).nu().to_array() }
             }
 
+            /// Subtracts `rhs[i]` from every element of row `i`. The array is a row-major 4×4 matrix.
             pub fn row_wise_sub(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::row_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1660,6 +1662,7 @@ macro_rules! impl_row_col_wise {
                 FlintArray { lb: (slb - rub).nd().to_array(), ub: (sub - rlb).nu().to_array() }
             }
 
+            /// Multiplies every element of row `i` by `rhs[i]`. The array is a row-major 4×4 matrix.
             pub fn row_wise_mul(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::row_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1671,6 +1674,7 @@ macro_rules! impl_row_col_wise {
                 }
             }
 
+            /// Divides every element of row `i` by `rhs[i]`. The array is a row-major 4×4 matrix.
             pub fn row_wise_div(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::row_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1682,6 +1686,7 @@ macro_rules! impl_row_col_wise {
                 }
             }
 
+            /// Adds `rhs[j]` to every element of column `j`. The array is a row-major 4×4 matrix.
             pub fn col_wise_add(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::col_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1689,6 +1694,7 @@ macro_rules! impl_row_col_wise {
                 FlintArray { lb: (slb + rlb).nd().to_array(), ub: (sub + rub).nu().to_array() }
             }
 
+            /// Subtracts `rhs[j]` from every element of column `j`. The array is a row-major 4×4 matrix.
             pub fn col_wise_sub(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::col_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1696,6 +1702,7 @@ macro_rules! impl_row_col_wise {
                 FlintArray { lb: (slb - rub).nd().to_array(), ub: (sub - rlb).nu().to_array() }
             }
 
+            /// Multiplies every element of column `j` by `rhs[j]`. The array is a row-major 4×4 matrix.
             pub fn col_wise_mul(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::col_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);
@@ -1707,6 +1714,7 @@ macro_rules! impl_row_col_wise {
                 }
             }
 
+            /// Divides every element of column `j` by `rhs[j]`. The array is a row-major 4×4 matrix.
             pub fn col_wise_div(&self, rhs: FlintArray<$T, 4>) -> FlintArray<$T, 16> {
                 let (rlb, rub) = Self::col_broadcast(rhs);
                 let slb = Simd::<$T, 16>::from_array(self.lb);

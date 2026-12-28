@@ -234,78 +234,115 @@ impl<const N: usize> From<[f64; N]> for FlintArray<f64, N> {
 // macro for simplfied flint and array creation
 // --------------------------------------------
 
+// These are for other crates too, so they can only use what is public, and stable
+// features.
+
+/// Makes a `Flint<f32>` from a number, as `Flint::from` does.
+///
+/// ```
+/// use jef_flint::flint32;
+///
+/// assert!(flint32!(0.2) * flint32!(3) == flint32!(0.6));
+/// ```
 #[macro_export]
 macro_rules! flint32 {
     ( $x:expr ) => {
-        Flint::<f32>::from($x)
+        $crate::Flint::<f32>::from($x)
     };
 }
 
+/// Makes a `Flint<f64>` from a number, as `Flint::from` does.
+///
+/// ```
+/// use jef_flint::flint64;
+///
+/// assert!(flint64!(0.2) * flint64!(3) == flint64!(0.6));
+/// ```
 #[macro_export]
 macro_rules! flint64 {
     ( $x:expr ) => {
-        Flint::<f64>::from($x)
+        $crate::Flint::<f64>::from($x)
     };
 }
 
+/// Makes a `FlintArray` of `f32` flints from a list of numbers.
+///
+/// ```
+/// use jef_flint::flint32_arr;
+///
+/// let a = flint32_arr![1, 2.5];
+/// assert_eq!(a.lb[0], 1.0);
+/// ```
 #[macro_export]
 macro_rules! flint32_arr {
     ( $( $x:expr ),* ) => {
         {
-            let mut lb = [ 0.0_f32; ${count($x)} ];
-            let mut ub = [ 0.0_f32; ${count($x)} ];
-            $(
-                let f: Flint<f32> = Flint::from($x);
-                lb[${index()}] = f.lb;
-                ub[${index()}] = f.ub;
-            )*
-            FlintArray { lb, ub }
+            let flints = [ $( $crate::Flint::<f32>::from($x) ),* ];
+            $crate::FlintArray {
+                lb: flints.map(|f: $crate::Flint<f32>| f.lb()),
+                ub: flints.map(|f: $crate::Flint<f32>| f.ub()),
+            }
         }
     }
 }
 
+/// Makes a `FlintArray` of `f64` flints from a list of numbers.
+///
+/// ```
+/// use jef_flint::flint64_arr;
+///
+/// let a = flint64_arr![1, 2.5];
+/// assert_eq!(a.lb[0], 1.0);
+/// ```
 #[macro_export]
 macro_rules! flint64_arr {
     ( $( $x:expr ),* ) => {
         {
-            let mut lb = [ 0.0; ${count($x)} ];
-            let mut ub = [ 0.0; ${count($x)} ];
-            $(
-                let f: Flint<f64> = Flint::from($x);
-                lb[${index()}] = f.lb;
-                ub[${index()}] = f.ub;
-            )*
-            FlintArray { lb, ub }
+            let flints = [ $( $crate::Flint::<f64>::from($x) ),* ];
+            $crate::FlintArray {
+                lb: flints.map(|f: $crate::Flint<f64>| f.lb()),
+                ub: flints.map(|f: $crate::Flint<f64>| f.ub()),
+            }
         }
     }
 }
 
+/// Makes a `FlintVec` of `f32` flints from a list of numbers.
+///
+/// ```
+/// use jef_flint::{FlintSoA, flint32_vec};
+///
+/// let v = flint32_vec![1, 2.5];
+/// assert_eq!(v.parts().0.len(), 2);
+/// ```
 #[macro_export]
 macro_rules! flint32_vec {
     ( $( $x:expr ),* ) => {
         {
-            let mut fv = FlintVec{ lb: vec![], ub: vec![] };
-            $(
-                let f: Flint<f32> = Flint::from($x);
-                fv.lb.push(f.lb);
-                fv.ub.push(f.ub);
-            )*
-            fv
+            let flints: &[$crate::Flint<f32>] = &[ $( $crate::Flint::<f32>::from($x) ),* ];
+            $crate::FlintNDVec::<f32>::from_values(flints, &[flints.len()])
+                .expect("one dimension of this length is a valid shape")
+                .into_flat()
         }
     }
 }
 
+/// Makes a `FlintVec` of `f64` flints from a list of numbers.
+///
+/// ```
+/// use jef_flint::{FlintSoA, flint64_vec};
+///
+/// let v = flint64_vec![1, 2.5];
+/// assert_eq!(v.parts().0.len(), 2);
+/// ```
 #[macro_export]
 macro_rules! flint64_vec {
     ( $( $x:expr ),* ) => {
         {
-            let mut fv = FlintVec{ lb: vec![], ub: vec![] };
-            $(
-                let f: Flint<f64> = Flint::from($x);
-                fv.lb.push(f.lb);
-                fv.ub.push(f.ub);
-            )*
-            fv
+            let flints: &[$crate::Flint<f64>] = &[ $( $crate::Flint::<f64>::from($x) ),* ];
+            $crate::FlintNDVec::<f64>::from_values(flints, &[flints.len()])
+                .expect("one dimension of this length is a valid shape")
+                .into_flat()
         }
     }
 }

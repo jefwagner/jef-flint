@@ -1,11 +1,8 @@
 # jef-flint
 
-Rounded floating-point intervals, or *flints*, in Rust with SIMD, on the way
-to a Python package.
-
-**Not released yet.** The Rust crate works, and the Python package,
-`jef_flint`, has a scalar and an n-dimensional array. Nothing is on PyPI or
-crates.io.
+Rounded floating-point intervals, or *flints*, for Python and numpy, written in Rust with SIMD.
+A flint holds a lower and an upper bound, with the exact result between them, and two flints are
+equal if they could be the same number:
 
 ```python
 >>> from jef_flint import flint
@@ -14,6 +11,14 @@ False
 >>> flint(0.2)*3 == flint(0.6)
 True
 ```
+
+```sh
+pip install jef-flint
+```
+
+It needs Python 3.11 or later. If there is no wheel for your platform, pip builds the package from
+source. For that you need [rustup](https://rustup.rs), which then installs the nightly Rust that
+the package asks for. The interface may still change before version 1.0.
 
 Arrays are made from numpy arrays, and give their bounds back as numpy arrays:
 
@@ -116,7 +121,7 @@ stays narrow, however many numbers it adds:
 2.3283064365386963e-10
 ```
 
-The exact sum is still guaranteed to be inside. [How that works](notes/summation.md) is worth
+The exact sum is still guaranteed to be inside. [How that works](https://github.com/jefwagner/jef-flint/blob/main/notes/summation.md) is worth
 a read. `min` is the interval of the true minimum, which needn't be one of the elements: for
 `[0, 4]` and `[1, 2]` it is `[0, 2]`.
 
@@ -146,8 +151,8 @@ changed:
 True
 ```
 
-Pickles made by a released version will load in all later ones. Until the first release the
-format can still change. As with every pickle, only load data that you trust.
+Pickles made by any version from 0.1.0 on will load in all later ones. As with every pickle, only
+load data that you trust.
 
 `flint.from_bounds(1, 2)` makes a flint with exactly these bounds.
 
@@ -165,23 +170,26 @@ so `if b: a / b` never divides by something that could be 0.
 
 In that sense the laws of arithmetic hold: `(a/b)*b == a` is true, even if `b` is 0. But
 `==` is not transitive, and `a - a` is not exactly 0.
-[Which laws hold](notes/arithmetic.md) has the details.
-
-[`crates/jef-flint/README.md`](crates/jef-flint/README.md) explains the
-idea at length.
+[Which laws hold](https://github.com/jefwagner/jef-flint/blob/main/notes/arithmetic.md) has the details.
 
 The elementary functions, such as `sin` and `exp`, are
-[tested](notes/elementary-functions.md) to contain the exact answer.
+[tested](https://github.com/jefwagner/jef-flint/blob/main/notes/elementary-functions.md) to contain the exact answer.
 
 ## How it differs from numpy-flint
 
 [numpy-flint](https://github.com/jefwagner/flint) is a C extension that adds
-a flint dtype to numpy, so flints live in ordinary numpy arrays. It is
-released, and it is the one to use today.
+a flint dtype to numpy, so flints live in ordinary numpy arrays, and many of numpy's own
+functions work on them. Use it if you need that. It gets fixes, but no new features.
 
 jef-flint is a separate package, not its next version. It keeps the lower and
 upper bounds in two separate arrays, so that the arithmetic can use SIMD
-instructions. That means its own array type instead of a numpy dtype.
+instructions. That means its own array type instead of a numpy dtype. New features go here.
+
+## Rust
+
+The intervals are also a Rust crate with the same name,
+[`jef-flint`](https://crates.io/crates/jef-flint). It has more than the Python package, such as
+`f32` flints and 4×4 matrices.
 
 ## Building
 
@@ -196,4 +204,5 @@ uv run pytest              # the Python package; needs uv
 
 ## License
 
-MIT; see [LICENSE](LICENSE).
+MIT; see [LICENSE](https://github.com/jefwagner/jef-flint/blob/main/LICENSE). The wheels also contain code from other projects, whose licences are
+in [THIRD-PARTY-LICENSES.md](https://github.com/jefwagner/jef-flint/blob/main/THIRD-PARTY-LICENSES.md).

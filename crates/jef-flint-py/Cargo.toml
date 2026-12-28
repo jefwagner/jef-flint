@@ -2,7 +2,7 @@
 name = "jef-flint-py"
 version.workspace = true
 edition = "2024"
-authors = ["Jef Wagner <jefwagner@gmail.com>"]
+authors = ["Jef Wagner"]
 license = "MIT"
 description = "Python binding for jef-flint"
 publish = false

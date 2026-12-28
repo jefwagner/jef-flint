@@ -1,7 +1,6 @@
+#![doc = include_str!("../README.md")]
 #![feature(portable_simd)]
-#![feature(macro_metavar_expr)]
-
-use std::simd::prelude::*;
+#![warn(missing_docs)]
 
 // Module for getting next representable floating point value
 mod next_up_down;
@@ -32,15 +31,6 @@ pub use nd::{
     AxisIndex, FlintND, FlintNDArray, FlintNDVec, FlintNDView, FlintNDViewMut, MAX_DIMS, Operand,
     Reducible, Shape,
 };
-
-pub fn add<const N: usize>(a: Simd<f32, N>, b: Simd<f32, N>) -> Simd<f32, N> {
-    a + b
-}
-
-pub fn uiadd<const N: usize>(a: Simd<u8, N>, b: Simd<i8, N>) -> Simd<u8, N> {
-    let a: Simd<i8, N> = a.cast::<i8>();
-    (a + b).cast::<u8>()
-}
 
 /// A Rounded floating point interval or Flint type
 ///
@@ -80,7 +70,9 @@ pub struct FlintMut<'a, T> {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct FlintArray<T, const N: usize> {
+    /// The lower bounds
     pub lb: [T; N],
+    /// The upper bounds
     pub ub: [T; N],
 }
 
@@ -168,6 +160,7 @@ impl<'a, T> FlintMut<'a, T>
 where
     T: Copy,
 {
+    /// Turn a mutable reference into a new flint
     pub fn to_owned(&self) -> Flint<T> {
         Flint {
             lb: *self.lb,
@@ -176,9 +169,13 @@ where
     }
 }
 
+/// Reading a flat array of flints, which has its lower and its upper bounds in two
+/// separate slices ("structure of arrays").
 pub trait FlintSoA<T> {
+    /// The lower bounds and the upper bounds, which have the same length.
     fn parts(&self) -> (&[T], &[T]);
 
+    /// The flint at index `i`, or `None` if there is none.
     fn get(&self, i: usize) -> Option<FlintRef<'_, T>> {
         let (lb, ub) = self.parts();
         Some(FlintRef {
@@ -187,6 +184,10 @@ pub trait FlintSoA<T> {
         })
     }
 
+    /// A view of the flints in a range of indices.
+    ///
+    /// # Panics
+    /// Panics if the range doesn't fit the array.
     fn slice(&self, r: core::ops::Range<usize>) -> FlintView<'_, T> {
         let (lb, ub) = self.parts();
         FlintView {
@@ -196,9 +197,13 @@ pub trait FlintSoA<T> {
     }
 }
 
+/// Changing a flat array of flints, as [`FlintSoA`] is for reading one.
 pub trait FlintSoAMut<T> {
+    /// The lower bounds and the upper bounds, which have the same length. Whoever
+    /// writes to them has to keep every lower bound at or below its upper bound.
     fn parts_mut(&mut self) -> (&mut [T], &mut [T]);
 
+    /// The flint at index `i` for changing it, or `None` if there is none.
     fn get_mut(&mut self, i: usize) -> Option<FlintMut<'_, T>> {
         let (lb, ub) = self.parts_mut();
         Some(FlintMut {
@@ -207,6 +212,10 @@ pub trait FlintSoAMut<T> {
         })
     }
 
+    /// A view of the flints in a range of indices, for changing them.
+    ///
+    /// # Panics
+    /// Panics if the range doesn't fit the array.
     fn slice_mut(&mut self, r: core::ops::Range<usize>) -> FlintViewMut<'_, T> {
         let (lb, ub) = self.parts_mut();
         FlintViewMut {
@@ -299,26 +308,5 @@ mod tests {
         ] {
             assert!(Flint::from_bounds(lb, ub).is_none());
         }
-    }
-
-    #[test]
-    fn simd_it_works() {
-        let a = f32x4::splat(10.0);
-        let b = f32x4::from_array([1.0, 2.0, 3.0, 4.0]);
-        let result = add(a, b);
-        eprintln!("{result:?}");
-        assert_eq!(result, f32x4::from_array([11.0, 12.0, 13.0, 14.0]));
-    }
-
-    #[test]
-    fn test_add_sub_uint() {
-        let a = u8x8::from_array([128, 128, 0, 0, 240, 240, 240, 240]);
-        let b = i8x8::from_array([-1, 0, 1, 0, -1, 0, 1, 0]);
-        let result = uiadd(a, b);
-        eprintln!("{result:?}");
-        assert_eq!(
-            result,
-            u8x8::from_array([127, 128, 1, 0, 239, 240, 241, 240])
-        );
     }
 }
