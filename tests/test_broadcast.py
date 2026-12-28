@@ -211,10 +211,3 @@ def test_one_element_takes_no_array_with_axes():
 def test_from_bounds_does_not_broadcast():
     with pytest.raises(ValueError, match=r"the shapes differ: \(2, 3\) and \(3,\)"):
         flint_array.from_bounds(np.zeros((2, 3)), np.ones(3))
-
-
-def test_lists_are_not_operands():
-    a = flint_array.from_list([[1, 2, 3], [4, 5, 6]])
-    for op in OPERATORS:
-        with pytest.raises(TypeError):
-            op(a, [1, 2, 3])

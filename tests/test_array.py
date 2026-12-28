@@ -487,7 +487,8 @@ def test_assignment_follows_the_scalar():
         (np.zeros(0), ValueError),
         (np.array([True] * 4), TypeError),
         (np.zeros([1] * 9), ValueError),
-        ([1, 2, 3, 4], TypeError),
+        ([1, 2, 3], ValueError),
+        ([1, 2, 3, "4"], TypeError),
         ("1", TypeError),
         (None, TypeError),
         (np.True_, TypeError),
@@ -751,7 +752,7 @@ def test_different_shapes_raise(op):
 
 
 @pytest.mark.parametrize("op", OPERATORS)
-@pytest.mark.parametrize("other", ["1", None, [1, 2, 3], 1j, Fraction(1)], ids=repr)
+@pytest.mark.parametrize("other", ["1", None, {1, 2, 3}, 1j, Fraction(1)], ids=repr)
 def test_unsupported_operand_raises_type_error(op, other):
     _, a = counting((3,))
     with pytest.raises(TypeError):

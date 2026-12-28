@@ -109,6 +109,11 @@ impl PyFlint {
 
     // ---- Arithmetic ----
 
+    // A flint never changes, so this is the flint itself.
+    fn __pos__(slf: Bound<'_, Self>) -> Bound<'_, Self> {
+        slf
+    }
+
     fn __neg__(&self) -> Self {
         PyFlint(-self.0)
     }

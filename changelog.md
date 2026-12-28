@@ -2,6 +2,15 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-28: lists in all operators
+
+- **A list or tuple can stand on either side of every operator** of `flint` and `flint_array`, and can be assigned
+  (`a[0:2] = [5, 6]`) and given to `dot`. It is read as by `from_list`. Before, `a == [1, 2]` was silently `False`, and `x += a`
+  appended the flints to a list `x`.
+- **`+a`** works, and gives an independent copy.
+
+Tests: 1487 in Python, and 4 that build the site.
+
 ## 2026-12-28: documentation site
 
 - **A site for the Python package,** with a tutorial, guides, a reference, and pages for those who come from numpy or

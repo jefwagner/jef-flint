@@ -114,3 +114,9 @@ Decided by jef later:
     examples that the tests run. It is on GitHub Pages, and published only from `main`, so it always describes
     released code. The reference uses `autodoc`, because the docstrings are in the compiled module. The README is short
     and links to the site, because PyPI keeps it for ever with each version. The Rust docs are on docs.rs.
+27. **A list or tuple can be an operand,** on either side of every operator, in an assignment and in `dot` (2026-12-28).
+    It is read as by `from_list`, so ints stay exact. Before, `a == [1, 2]` was silently `False`, and `x += a` appended the
+    flints to a list `x`. Single flints take lists too, as they take numpy arrays. So `f in x` can raise `ValueError` if it
+    meets a list in `x`. A list that can't become an array is an error, also for `==`, as a numpy array of strings is.
+    numpy gives `False` for each element there, which would hide mistakes. Other types, such as `None` and strings, are still
+    just not equal.

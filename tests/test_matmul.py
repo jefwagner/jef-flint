@@ -173,11 +173,11 @@ def test_refused_operands():
     ):
         with pytest.raises(ValueError, match="at least one dimension"):
             product()
-    for wrong in ([1, 2], (1, 2), "a", None, {1: 2}):
+    for wrong in ({1, 2}, range(2), "a", None, {1: 2}):
         for product in (lambda: a @ wrong, lambda: wrong @ a):
             with pytest.raises(TypeError, match="unsupported operand"):
                 product()
-        with pytest.raises(TypeError, match="needs a flint_array or a numpy array, not"):
+        with pytest.raises(TypeError, match="needs a flint_array, a numpy array or a list, not"):
             a.dot(wrong)
     for wrong in (np.ones((2, 2), complex), np.ones((2, 2), bool), np.array([["a"]])):
         for product in (lambda: a @ wrong, lambda: wrong @ a, lambda: a.dot(wrong)):

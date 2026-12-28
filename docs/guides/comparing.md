@@ -49,6 +49,8 @@ That has consequences:
 
 - **Flints can't be keys** of a dict or elements of a set. `hash(a)` raises `TypeError`.
 - **Sorting** puts flints that overlap in no special order.
+- **`f in x`** compares `f` with the items of the list `x`. If an item is itself a list or an array, that can raise
+  `ValueError`, as for numpy's numbers.
 - **Don't group by `==`** with neighbors. Compare all with the same value.
 
 ## `if a:`
