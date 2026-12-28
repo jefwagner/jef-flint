@@ -2,6 +2,18 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-28: ready for 0.1.0
+
+- **Both packages can be published:** `cargo publish --dry-run` passes, and the wheel and the source
+  package have complete details. `notes/releasing.md` has the steps.
+- **The creation macros work outside the crate,** such as `flint64!` and `flint64_vec!`. Before, they
+  needed private fields, unstable features or an import.
+- **Licences** of all the code in the wheel are in `THIRD-PARTY-LICENSES.md`.
+- **Installing from source** picks the right nightly by itself.
+- Every public item of the crate is described, and its README is new. `add` and `uiadd` are gone.
+
+Tests: 532 and 8 doc tests in Rust, and 861 in Python.
+
 ## 2026-12-27: pickling and copying
 
 - **Flints and flint arrays can be pickled,** with every protocol and bit for bit, also between

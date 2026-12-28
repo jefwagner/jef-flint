@@ -23,14 +23,15 @@ interval logic lives in a pure-Rust core crate; the Python binding only
 translates.
 
 **Status:** started on 2026-12-25 from numpy-flint's `rust/` directory. The
-core crate works (534 tests). Its `+ - * /` contain the exact result, also
+core crate works (532 tests). Its `+ - * /` contain the exact result, also
 under overflow and division by zero, and so do its elementary functions in
 every test of the survey in `notes/elementary-functions.md`. From Python (3.11 and later),
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
-`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (858 tests). Nothing is
-released. Next: `cumsum`, `std` and `var`; see `backlog.md`.
+`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (861 tests). Both
+packages are ready for 0.1.0, but nothing is released. Next: CI that builds and tests the
+wheels, then the release; see `backlog.md` and `notes/releasing.md`.
 
 ## System layout
 
@@ -57,8 +58,10 @@ released. Next: `cumsum`, `std` and `var`; see `backlog.md`.
   `test_functions.py` (elementary functions, powers and lists),
   `test_broadcast.py` (arrays of different shapes), `test_reduce.py` (`sum`,
   `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays),
-  `test_matmul.py` (`@` and `dot`) and `test_pickle.py` (pickles, which must keep loading,
-  and copies).
+  `test_matmul.py` (`@` and `dot`), `test_pickle.py` (pickles, which must keep loading,
+  and copies) and `test_licenses.py`.
+- `THIRD-PARTY-LICENSES.md` — the licences of all the code in the wheel. After changing a
+  dependency or the toolchain, run `python3 scripts/third_party_licenses.py`, which writes it.
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -74,7 +77,8 @@ released. Next: `cumsum`, `std` and `var`; see `backlog.md`.
   design of the n-dimensional arrays and their binding,
   `notes/elementary-functions.md` the rules and the survey of the elementary
   functions, `notes/arithmetic.md` which laws of arithmetic hold and where not,
-  `notes/summation.md` why `sum`, `dot` and `@` stay narrow and still contain the exact result. `notes/from-control/`
+  `notes/summation.md` why `sum`, `dot` and `@` stay narrow and still contain the exact result,
+  `notes/releasing.md` the steps for publishing. `notes/from-control/`
   is gitignored: **never commit it.**
 - `.pi-sessions/` — pi's sessions (gitignored).
 - `CLAUDE.md` — imports this file for Claude Code.
@@ -83,11 +87,11 @@ released. Next: `cumsum`, `std` and `var`; see `backlog.md`.
 ## Build and test
 
 Free to run without asking (read-only checks). Checked in the container on
-2026-12-26.
+2026-12-28.
 
 Everything uses the pinned nightly through `rust-toolchain.toml`; no
 `+nightly` is needed. The crate uses `#![feature(portable_simd)]` and
-`#![feature(macro_metavar_expr)]` and **will not compile on stable**. A
+**will not compile on stable**. A
 toolchain bump changes `rust-toolchain.toml` and `ARG RUST_NIGHTLY` in
 `.devcontainer/Dockerfile.local` together; jef then re-renders and rebuilds
 on the host.
@@ -95,7 +99,7 @@ on the host.
 ### Rust
 
 ```sh
-cargo test --workspace     # 534 passed, all in the core; needs a C compiler
+cargo test --workspace     # 532 and 8 doc tests passed, all in the core; needs a C compiler
 cargo test cmp::           # a subset, by test-path substring
 cargo clippy --workspace   # baseline: 6 warnings, all in the core
 cargo fmt --check -p jef-flint-py   # clean; the core is not
@@ -117,7 +121,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 858 passed; rebuilds first if a Rust source changed
+uv run pytest              # 861 passed; rebuilds first if a Rust source changed
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
@@ -219,8 +223,8 @@ test, named `test_<what_is_being_tested>`.
   body uses.
 - SIMD: `std::simd` with lane counts as `const` generics; local aliases such as
   `SIMDf32xN = Simd<f32, N>` for readability.
-- Prefer `macro_rules!` over proc macros for repetitive `impl`s, with
-  `${count(...)}` / `${index()}` instead of manual indexing.
+- Prefer `macro_rules!` over proc macros for repetitive `impl`s. Exported macros
+  only use what is public and stable, or they don't work in other crates.
 - Keep the checkbox list in `notes.md` current (`[x]` done, `[_]` pending).
 
 **Avoid.**
@@ -325,7 +329,8 @@ command prompts interactively, something is misconfigured: stop and say so.
 - **Spend.** `spend.py` reports and refuses; nothing else interrupts. Treat a
   non-zero `spend.py` exit as a stop signal.
 - **Publishing.** Nothing here publishes: there is no CI and no PyPI or
-  crates.io credential. The repo is public, so anything pushed is too.
+  crates.io credential, and none may be added. jef publishes, as
+  `notes/releasing.md` says. The repo is public, so anything pushed is too.
 
 ## Git
 
