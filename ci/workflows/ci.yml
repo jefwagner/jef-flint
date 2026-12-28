@@ -1,0 +1,75 @@
+# The checks for every PR and every merge. Once a week it only tries the newest nightly Rust.
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+# A new push to a PR replaces the run of the one before.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build
+    if: github.event_name != 'schedule'
+    uses: ./.github/workflows/build.yml
+
+  checks:
+    name: Checks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - name: Install the pinned nightly
+        run: rustup toolchain install
+      # The core isn't formatted with rustfmt.
+      - run: cargo fmt --check -p jef-flint-py
+      - run: uv run --no-project -p 3.12 ci/check_clippy.py
+      - run: cargo doc --locked --no-deps -p jef-flint
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - run: cargo publish --dry-run --locked -p jef-flint
+      - name: Python tests with a development build, and tests of the scripts for CI
+        run: uv run --locked -p 3.12 pytest tests ci
+
+  # A new nightly can break this without any change here, so a failure doesn't have to stop a
+  # merge. It matters because docs.rs always builds with the newest one.
+  newest-nightly:
+    name: Newest nightly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: rustc -vV
+      - run: cargo build --locked -p jef-flint
+      - name: The docs, as docs.rs builds them
+        if: ${{ !cancelled() }}
+        run: cargo doc --locked --no-deps -p jef-flint
+        env:
+          DOCS_RS: "1"
+      - run: cargo test --locked -p jef-flint
+        if: ${{ !cancelled() }}

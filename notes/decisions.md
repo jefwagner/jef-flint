@@ -105,3 +105,8 @@ Decided by jef later:
     `jef-flint` belongs to the project on both. That the crate needs nightly Rust is said in its README,
     and is no reason to wait. `cumsum`, `std` and `var` come after 0.1.0. The steps are in
     `notes/releasing.md`.
+25. **A tag publishes to PyPI, and a run by hand to TestPyPI** (2026-12-28), both only from `main` and without a
+    token. jef wanted the workflow to be called `release.yml`, as in the other repos. PyPI waits for jef's
+    approval, because the token in the agent container can push tags. Trial versions get a number,
+    because a file name can be used only once, also on TestPyPI. The logic is in `ci/` and not in the workflows, because agents
+    can't push those. Windows on ARM is left out for now. Details: `notes/ci.md`.

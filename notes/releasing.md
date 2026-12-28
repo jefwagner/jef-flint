@@ -3,8 +3,15 @@
 How to publish the Rust crate on crates.io and the Python package on PyPI. The rules were looked up
 on 2026-12-28, from the pages linked at the end. Check them again if that is long ago.
 
-**No token ever goes into the agent container.** jef publishes from the host, or GitHub Actions
-does it.
+**No token ever goes into the agent container.** The Python package is published by `release.yml` on GitHub,
+without a token. The crate's first version needs one, so jef publishes it from the host.
+
+- **`release.yml` started by hand on `main`** publishes to TestPyPI, with a version like `0.1.0.dev5`. The number is
+  that of the run, so it can be repeated.
+- **A tag `v*` on a commit of `main`** publishes to PyPI. The tag has to match the version in `Cargo.toml`, and jef has
+  to approve the upload on GitHub.
+
+Both build and test everything first, and upload only if all of it passes.
 
 ## What can't be undone
 
@@ -17,13 +24,18 @@ does it.
   exactly that version.
 - **Pickles** made by 0.1.0 have to load in all later versions (`notes/nd-arrays.md`).
 
-## Once, before the first release
+## Set up once
 
-1. **crates.io:** log in with GitHub, and verify an email address in the account settings. That address
-   is for the account, and isn't in the package.
-2. **PyPI and TestPyPI** are separate, with separate accounts. On both, add a "pending" trusted publisher for
-   `jef-flint`, with the repo and the name of the workflow from the CI run. Then no token is needed,
-   not even for the first version. **It doesn't reserve the name.**
+Done by jef on 2026-12-28:
+
+- **Environments on GitHub:** `testpypi`, only for the branch `main`; and `pypi`, only for tags `v*`, with jef as required
+  reviewer. That approval matters: the token in the agent container can push tags. "Prevent self-review"
+  has to be off, because jef pushes the tag and also approves it.
+- **"Pending" trusted publishers** on TestPyPI and PyPI, for the project `jef-flint`: owner `jefwagner`, repository
+  `jef-flint`, workflow `release.yml`, and the environment `testpypi` or `pypi`. **They don't reserve the name.**
+
+Still to do: **crates.io.** Log in with GitHub, and verify an email address in the account settings. That address is for
+the account, and isn't in the package.
 
 ## Release day
 
@@ -31,16 +43,18 @@ does it.
    <https://crates.io/api/v1/crates/jef-flint> give 404. Don't use PyPI's project page for this: scripts
    get the same answer for every name there.
 2. **CI is green on `dev`,** for all platforms and with the newest nightly.
-3. **Try the wheels on TestPyPI:** publish them there, and install in a clean venv. numpy comes from the
-   real PyPI, so install it first:
+3. **Merge the PR from `dev` to `main`.** The links in both READMEs point to `main`, and both ways of
+   publishing need the commit there.
+4. **Try it on TestPyPI:** on GitHub, Actions → Release → Run workflow, with the branch `main`. Then install that version in
+   a clean venv. numpy comes from the real PyPI, so install it first:
 
    ```sh
    pip install numpy
-   pip install --no-deps -i https://test.pypi.org/simple/ jef-flint
+   pip install --no-deps -i https://test.pypi.org/simple/ jef-flint==0.1.0.dev5    # the number of the run
    python -c "from jef_flint import flint; print(flint(0.2)*3 == flint(0.6))"
    ```
 
-4. **Merge the PR from `dev` to `main`.** The links in both READMEs point to `main`, so this comes first.
+   Look at <https://test.pypi.org/project/jef-flint/> too.
 5. **Check out `main` on the host** and do the dry run:
 
    ```sh
@@ -50,7 +64,7 @@ does it.
 
 6. **Create a crates.io token** with only the `publish-new` right, for the crate `jef-flint`, that expires
    soon. The first version of a crate needs a token.
-7. **Publish the crate,** then the Python package right after it:
+7. **Publish the crate:**
 
    ```sh
    cargo login                    # paste the token
@@ -58,9 +72,15 @@ does it.
    cargo logout                   # and revoke the token on crates.io
    ```
 
-   Then start the workflow that publishes to PyPI.
-8. **Tag** the commit `v0.1.0`, push the tag, and make a GitHub release from it with the text of the
-   changelog.
+8. **Push the tag** right after it, from the same commit:
+
+   ```sh
+   git tag -a v0.1.0 -m "jef-flint 0.1.0"
+   git push origin v0.1.0
+   ```
+
+9. **Approve the upload** when the builds are done: the run waits at "Upload to PyPI", under Review deployments.
+10. **Make a GitHub release** from the tag, with the text of the changelog.
 
 ## Afterwards
 
@@ -72,10 +92,13 @@ does it.
 
 ## If something fails
 
-- **The crate fails:** nothing is public yet. Fix it, and start again from step 2.
-- **The crate is out and PyPI fails:** the version numbers don't have to match for ever. If the wheels
-  need a change, publish 0.1.1 of both. If it is only the upload, repeat it: files that are already
-  there can't be uploaded again, so upload the missing ones.
+- **The trial on TestPyPI fails:** nothing is public yet. Fix it on `dev`, merge that into `main`, and start a new run.
+- **The crate fails:** still nothing is public. Fix it, and start again from step 2.
+- **The crate is out, and the release run fails before the upload:** if it was only GitHub, choose "Re-run failed jobs". If
+  the tag is wrong or on the wrong commit, delete it and push the right one, as long as nothing is on PyPI. If the
+  code needs a change, publish 0.1.1 of both.
+- **The upload stops halfway:** choose "Re-run failed jobs". That uploads the same files again, and PyPI accepts a file that it
+  already has if it is identical. Don't run all jobs again: newly built files can differ, and are refused.
 - **A published version is broken:** publish a new one first, and then yank the broken one.
 
 ## docs.rs

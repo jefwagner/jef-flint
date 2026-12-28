@@ -14,7 +14,9 @@ def test_version_matches_the_crate():
 
 
 def test_version_matches_the_installed_package():
-    assert jef_flint.__version__ == importlib.metadata.version("jef-flint")
+    # Cargo writes the version of a trial build as 0.1.0-dev.5, and Python as 0.1.0.dev5.
+    version = jef_flint.__version__.replace("-dev.", ".dev")
+    assert version == importlib.metadata.version("jef-flint")
 
 
 def test_version_comes_from_the_compiled_module():
