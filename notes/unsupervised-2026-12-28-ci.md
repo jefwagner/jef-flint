@@ -1,7 +1,16 @@
 # Run summary: CI and publishing workflows
 
 **Status:** done. Branch `agent/2026-12-28-ci`, from `dev`. The goal is in `notes/goal-2026-12-28-ci.md`.
-**CI has not run yet, and nothing was published.**
+**CI had not run yet at the end of this run, and nothing was published.** What came after is in the next section.
+
+## After the run
+
+jef moved the workflow files, and CI ran on the PR. Everything passed except the Rust tests on Windows, which didn't
+compile: CORE-MATH's `lgamma` sets `signgam`, which Microsoft's headers don't have. A flag in
+`.cargo/config.toml` fixed that, and all 14 checks passed in the second run. So the survey sample now passes on all five platforms, and
+the classifiers for macOS and Windows are in `pyproject.toml`. Uploading is still untested.
+
+The rest of this file is as it was written at the end of the run.
 
 ## What jef has to do
 

@@ -30,9 +30,8 @@ every test of the survey in `notes/elementary-functions.md`. From Python (3.11 a
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
 `mean`, `min` and `max`, `dot` and `@`, and pickling and copying (861 tests). Both
-packages are ready for 0.1.0, but nothing is released. The workflows for CI and for
-publishing are written. Next: their first run on GitHub, documentation with Sphinx, and
-the release; see `backlog.md` and `notes/releasing.md`.
+packages are ready for 0.1.0, but nothing is released. CI tests
+them on Linux, macOS and Windows. Next: documentation with Sphinx, then the release; see `backlog.md` and `notes/releasing.md`.
 
 ## System layout
 
@@ -64,8 +63,7 @@ the release; see `backlog.md` and `notes/releasing.md`.
 - `THIRD-PARTY-LICENSES.md` — the licences of all the code in the wheel. After changing a
   dependency or the toolchain, run `python3 scripts/third_party_licenses.py`, which writes it.
 - `ci/` — the scripts that GitHub Actions runs, and their tests (`test_ci.py`). The
-  workflows are in `.github/workflows/`, or still in `ci/workflows/` until jef has moved
-  them there: agents can't push workflow files. See `notes/ci.md`.
+  workflows are in `.github/workflows/`, which agents can't push to. See `notes/ci.md`.
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).

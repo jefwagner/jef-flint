@@ -15,8 +15,6 @@ The release comes first; see below.
 
 In this order:
 
-- **The first run of CI,** on the PR that adds it: fix what fails on the platforms that were never tested. Then add
-  the classifiers for macOS and Windows to `pyproject.toml`.
 - **Documentation with Sphinx, on GitHub Pages:** reference pages from the docstrings, and text on getting started, what
   `==` and `<` mean, coming from numpy, coming from numpy-flint, and why results stay narrow (much of that is in
   `notes/`). Its address goes in `[project.urls]` before publishing, because those links are fixed for each version.
