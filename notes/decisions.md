@@ -110,3 +110,7 @@ Decided by jef later:
     approval, because the token in the agent container can push tags. Trial versions get a number,
     because a file name can be used only once, also on TestPyPI. The logic is in `ci/` and not in the workflows, because agents
     can't push those. Windows on ARM is left out for now. Details: `notes/ci.md`.
+26. **The documentation is a Sphinx site like jef-scad's** (2026-12-28): the furo theme, pages in Markdown, and
+    examples that the tests run. It is on GitHub Pages, and published only from `main`, so it always describes
+    released code. The reference uses `autodoc`, because the docstrings are in the compiled module. The README is short
+    and links to the site, because PyPI keeps it for ever with each version. The Rust docs are on docs.rs.

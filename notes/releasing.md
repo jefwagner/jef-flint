@@ -34,7 +34,14 @@ Done by jef on 2026-12-28:
 - **"Pending" trusted publishers** on TestPyPI and PyPI, for the project `jef-flint`: owner `jefwagner`, repository
   `jef-flint`, workflow `release.yml`, and the environment `testpypi` or `pypi`. **They don't reserve the name.**
 
-Still to do: **crates.io.** Log in with GitHub, and verify an email address in the account settings. That address is for
+Still to do: **GitHub Pages,** for the documentation site:
+
+1. In the repo's Settings → Pages, choose "GitHub Actions" as the source.
+2. In Settings → Environments → `github-pages`, add the branch `main` under "Deployment branches and tags". GitHub creates
+   this environment by itself, normally for the default branch only. That is `dev` here, and the site is published from
+   `main`. If the environment isn't there yet, create it with that name.
+
+And **crates.io.** Log in with GitHub, and verify an email address in the account settings. That address is for
 the account, and isn't in the package.
 
 ## Release day
@@ -44,7 +51,8 @@ the account, and isn't in the package.
    get the same answer for every name there.
 2. **CI is green on `dev`,** for all platforms and with the newest nightly.
 3. **Merge the PR from `dev` to `main`.** The links in both READMEs point to `main`, and both ways of
-   publishing need the commit there.
+   publishing need the commit there. This also publishes the documentation site. Look at
+   <https://jefwagner.github.io/jef-flint/> once the workflow "Docs" is done: both the README and PyPI's sidebar link to it.
 4. **Try it on TestPyPI:** on GitHub, Actions → Release → Run workflow, with the branch `main`. Then install that version in
    a clean venv. numpy comes from the real PyPI, so install it first:
 

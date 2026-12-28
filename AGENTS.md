@@ -29,9 +29,10 @@ every test of the survey in `notes/elementary-functions.md`. From Python (3.11 a
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
-`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (861 tests). Both
+`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (882 tests). Both
 packages are ready for 0.1.0, but nothing is released. CI tests
-them on Linux, macOS and Windows. Next: documentation with Sphinx, then the release; see `backlog.md` and `notes/releasing.md`.
+them on Linux, macOS and Windows. The documentation site is in `docs/`, and goes live when `dev`
+is merged into `main`. Next: the release; see `backlog.md` and `notes/releasing.md`.
 
 ## System layout
 
@@ -59,11 +60,15 @@ them on Linux, macOS and Windows. Next: documentation with Sphinx, then the rele
   `test_broadcast.py` (arrays of different shapes), `test_reduce.py` (`sum`,
   `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays),
   `test_matmul.py` (`@` and `dot`), `test_pickle.py` (pickles, which must keep loading,
-  and copies) and `test_licenses.py`.
+  and copies), `test_licenses.py`, `test_docs_examples.py` (the examples of the site and the
+  README) and `test_docs_site.py` (builds the site; skipped without the docs group).
 - `THIRD-PARTY-LICENSES.md` — the licences of all the code in the wheel. After changing a
   dependency or the toolchain, run `python3 scripts/third_party_licenses.py`, which writes it.
 - `ci/` — the scripts that GitHub Actions runs, and their tests (`test_ci.py`). The
-  workflows are in `.github/workflows/`, which agents can't push to. See `notes/ci.md`.
+  workflows are in `.github/workflows/`, which agents can't push to. New versions of them wait in `ci/workflows/`
+  until jef moves them. See `notes/ci.md`.
+- `docs/` — the documentation site for the Python package, with Sphinx. `docs/README.md` says how to build it
+  and how to write an example. Its reference is made from the docstrings in the binding.
 - `pyproject.toml`, `uv.lock` — the maturin build and the locked dev tools.
 - `agentkit.toml` — the container's specification; agent-kit renders
   `.devcontainer/` from it (see Containment).
@@ -124,8 +129,9 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 861 passed; rebuilds first if a Rust source changed
+uv run pytest              # 879 passed, 1 skipped; rebuilds first if a Rust source changed
 uv run pytest ci           # 20 passed: the scripts for CI
+uv run -p 3.13 --group docs pytest tests/test_docs_site.py    # 4 passed: the site
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl
 ```
 
