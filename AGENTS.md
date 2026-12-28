@@ -29,10 +29,11 @@ every test of the survey in `notes/elementary-functions.md`. From Python (3.11 a
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
-`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (1491 tests). Both
-packages are ready for 0.1.0, but nothing is released. CI tests
-them on Linux, macOS and Windows. The documentation site is in `docs/`, and goes live when `dev`
-is merged into `main`. Next: the release; see `backlog.md` and `notes/releasing.md`.
+`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (1491 tests). Version 0.1.0
+of both packages was released on 2026-12-28, on PyPI and crates.io. CI tests
+them on Linux, macOS and Windows. The documentation site is in `docs/`, and is published from `main` at
+<https://jefwagner.github.io/jef-flint/>. Next: nothing is planned yet; the ideas, `cumsum`, `std` and `var` first, are
+in `backlog.md`.
 
 ## System layout
 
@@ -315,8 +316,8 @@ command prompts interactively, something is misconfigured: stop and say so.
 
 ### Branches
 
-- **`main` is the release branch.** It stays where it is until the first
-  release, and takes changes only by PR from `dev`.
+- **`main` is the release branch.** It holds what is released, and takes changes only by PR from `dev`. A merge into it
+  publishes the documentation site.
 - **`dev` is the working branch** and GitHub's default branch. It takes
   changes only by PR from feature branches, which jef merges with a merge
   commit.

@@ -2,6 +2,14 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-28: release 0.1.0
+
+- **jef-flint 0.1.0 is published,** the Python package on [PyPI](https://pypi.org/project/jef-flint/) and the crate on
+  [crates.io](https://crates.io/crates/jef-flint), so the name belongs to the project on both. There is also a
+  [GitHub release](https://github.com/jefwagner/jef-flint/releases/tag/v0.1.0).
+- **The documentation site is live** at <https://jefwagner.github.io/jef-flint/>.
+- **The way to publish works:** a trial version went to TestPyPI first, and the tag `v0.1.0` then published to PyPI.
+
 ## 2026-12-28: lists in all operators
 
 - **A list or tuple can stand on either side of every operator** of `flint` and `flint_array`, and can be assigned

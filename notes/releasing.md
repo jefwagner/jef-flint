@@ -33,22 +33,13 @@ Done by jef on 2026-12-28:
   has to be off, because jef pushes the tag and also approves it.
 - **"Pending" trusted publishers** on TestPyPI and PyPI, for the project `jef-flint`: owner `jefwagner`, repository
   `jef-flint`, workflow `release.yml`, and the environment `testpypi` or `pypi`. **They don't reserve the name.**
-
-Still to do: **GitHub Pages,** for the documentation site:
-
-1. In the repo's Settings → Pages, choose "GitHub Actions" as the source.
-2. In Settings → Environments → `github-pages`, add the branch `main` under "Deployment branches and tags". GitHub creates
-   this environment by itself, normally for the default branch only. That is `dev` here, and the site is published from
-   `main`. If the environment isn't there yet, create it with that name.
-
-And **crates.io.** Log in with GitHub, and verify an email address in the account settings. That address is for
-the account, and isn't in the package.
+- **GitHub Pages,** for the documentation site: the source is "GitHub Actions", and the environment `github-pages` allows the
+  branch `main`.
+- **A crates.io account,** with a verified email address. That address isn't in the package.
 
 ## Release day
 
-1. **Check that both names are still free:** <https://pypi.org/simple/jef-flint/> and
-   <https://crates.io/api/v1/crates/jef-flint> give 404. Don't use PyPI's project page for this: scripts
-   get the same answer for every name there.
+1. **Set the new version** in `Cargo.toml` on `dev`. 0.1.0 was published on 2026-12-28, and a version can be used only once.
 2. **CI is green on `dev`,** for all platforms and with the newest nightly.
 3. **Merge the PR from `dev` to `main`.** The links in both READMEs point to `main`, and both ways of
    publishing need the commit there. This also publishes the documentation site. Look at
@@ -70,8 +61,8 @@ the account, and isn't in the package.
    cargo publish --dry-run -p jef-flint
    ```
 
-6. **Create a crates.io token** with only the `publish-new` right, for the crate `jef-flint`, that expires
-   soon. The first version of a crate needs a token.
+6. **Create a crates.io token** with only the `publish-update` right, for the crate `jef-flint`, that expires soon. With a
+   trusted publisher (see "Afterwards") this isn't needed.
 7. **Publish the crate:**
 
    ```sh
@@ -83,8 +74,8 @@ the account, and isn't in the package.
 8. **Push the tag** right after it, from the same commit:
 
    ```sh
-   git tag -a v0.1.0 -m "jef-flint 0.1.0"
-   git push origin v0.1.0
+   git tag -a v<version> -m "jef-flint <version>"
+   git push origin v<version>
    ```
 
 9. **Approve the upload** when the builds are done: the run waits at "Upload to PyPI", under Review deployments.
