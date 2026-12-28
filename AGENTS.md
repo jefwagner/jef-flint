@@ -129,7 +129,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 879 passed, 1 skipped; rebuilds first if a Rust source changed
+uv run pytest              # 878 passed, 1 skipped; rebuilds first if a Rust source changed
 uv run pytest ci           # 20 passed: the scripts for CI
 uv run -p 3.13 --group docs pytest tests/test_docs_site.py    # 4 passed: the site
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl

@@ -9,7 +9,7 @@ Dated history, newest first. Written by the `close-chunk` skill.
 - **`docs.yml`** builds it for every PR and publishes it.
 - **The README is shorter,** and links to the site.
 
-Tests: 879 in Python, and 4 that build the site.
+Tests: 878 in Python, and 4 that build the site.
 
 ## 2026-12-28: CI and publishing
 
