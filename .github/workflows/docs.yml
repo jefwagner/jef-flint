@@ -1,0 +1,58 @@
+# Builds the documentation site for every PR, and publishes it from `main` to
+# https://jefwagner.github.io/jef-flint/. See notes/ci.md.
+name: Docs
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR replaces its run, but nothing stops a publish halfway.
+concurrency:
+  group: docs-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - name: Install the pinned nightly
+        run: rustup toolchain install
+      - name: Install jef-flint and Sphinx
+        run: uv sync --locked -p 3.13 --group docs
+      - run: uv run --no-sync sphinx-build -W --keep-going -d "$RUNNER_TEMP/doctrees" docs "$RUNNER_TEMP/html"
+      - run: uv run --no-sync pytest tests/test_docs_examples.py tests/test_docs_site.py
+      # On PRs too, to download and look at.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/html
+
+  publish:
+    name: Publish the site
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

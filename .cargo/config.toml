@@ -1,0 +1,5 @@
+# CORE-MATH, which only the tests use, sets the global variable `signgam` in its `lgamma`.
+# Microsoft's headers don't have it, so there it becomes a value that is thrown away. We
+# don't use `lgamma`.
+[env]
+CFLAGS_x86_64_pc_windows_msvc = "-Dsigngam=(int){0}"

@@ -1,0 +1,74 @@
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[project]
+name = "jef-flint"
+description = "Rounded floating-point intervals, in Rust with SIMD"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD-PARTY-LICENSES.md"]
+authors = [{ name = "Jef Wagner" }]
+requires-python = ">=3.11"
+dynamic = ["version"] # maturin reads it from the binding crate
+dependencies = [
+    "numpy>=1.23.2",
+]
+keywords = ["interval arithmetic", "floating point", "rounding", "numpy", "simd"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    # The ones that CI tests.
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+[project.urls]
+Documentation = "https://jefwagner.github.io/jef-flint/"
+Repository = "https://github.com/jefwagner/jef-flint"
+Issues = "https://github.com/jefwagner/jef-flint/issues"
+Changelog = "https://github.com/jefwagner/jef-flint/blob/main/changelog.md"
+"Rust crate" = "https://crates.io/crates/jef-flint"
+
+[dependency-groups]
+dev = ["maturin>=1.17,<2", "pytest>=9"]
+# The documentation site, see docs/README.md. The marker is there because Sphinx needs a newer
+# Python than jef-flint does.
+docs = [
+    "furo; python_version >= '3.13'",
+    "myst-parser; python_version >= '3.13'",
+    "sphinx>=9.2; python_version >= '3.13'",
+]
+
+[tool.maturin]
+manifest-path = "crates/jef-flint-py/Cargo.toml"
+python-source = "python"
+module-name = "jef_flint._jef_flint"
+# So that installing from source uses the right nightly, and not the default Rust.
+include = [{ path = "rust-toolchain.toml", format = "sdist" }]
+
+[tool.uv]
+# Rebuild the module when any of these change; uv watches only pyproject.toml
+# by default.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "rust-toolchain.toml" },
+    { file = "crates/**/Cargo.toml" },
+    { file = "crates/**/*.rs" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
