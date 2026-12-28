@@ -21,7 +21,8 @@ What GitHub Actions runs, and how to change it. Publishing is in `notes/releasin
 On each of them, `build.yml` builds the wheel and tests it with three versions of Python and numpy, and runs the
 Rust tests. Those contain the sample of the survey of the elementary functions, which matters because `pxfm`
 has separate code for ARM and for processors with FMA. The C compiler is for CORE-MATH, which the survey
-compares with; Microsoft's can't compile it. The Linux wheels are built in the `manylinux2014` container, so
+compares with; Microsoft's can't compile it. On Windows it also needs the flag in
+`.cargo/config.toml`, because Microsoft's headers have no `signgam`. The Linux wheels are built in the `manylinux2014` container, so
 they work with glibc 2.17 and later.
 
 **No Windows on ARM:** numpy has wheels for it only from 2.3.0 on, so we couldn't test the older ones.
