@@ -100,3 +100,8 @@ Decided by jef later:
     pickles keep loading in all later versions. `flint.from_bounds` is public, and refuses
     an integer that a float can't hold, because rounding would move the bound. Details:
     `notes/nd-arrays.md`.
+24. **Both packages are released on the same day** (2026-12-28), the crate on crates.io first and the
+    Python package on PyPI right after it. Names there are first come, first served, so this way
+    `jef-flint` belongs to the project on both. That the crate needs nightly Rust is said in its README,
+    and is no reason to wait. `cumsum`, `std` and `var` come after 0.1.0. The steps are in
+    `notes/releasing.md`.

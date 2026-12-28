@@ -49,6 +49,8 @@ where
 
     // --- Absolute value ---
 
+    /// The absolute value, which is exact. If the interval contains 0, the lower
+    /// bound is 0.
     pub fn abs(&self) -> Flint<T> {
         if self.ub < T::zero() {
             // entirely negative: flip
@@ -268,10 +270,12 @@ impl<T: MathLib> Flint<T> {
 
     // --- Exponential functions (all monotonically increasing) ---
 
+    /// `e^x`, defined for all reals.
     pub fn exp(&self) -> Flint<T> {
         self.increasing(T::exp_near)
     }
 
+    /// `2^x`, defined for all reals.
     pub fn exp2(&self) -> Flint<T> {
         self.increasing(T::exp2_near)
     }
@@ -551,6 +555,7 @@ macro_rules! impl_unary_for_arrays {
     // Without a math library
     ($func:ident) => {
         impl<T: Float + NextUpDown + Copy, const N: usize> FlintArray<T, N> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintArray<T, N> {
                 let mut lb = [T::zero(); N];
                 let mut ub = [T::zero(); N];
@@ -563,6 +568,7 @@ macro_rules! impl_unary_for_arrays {
             }
         }
         impl<T: Float + NextUpDown + Copy> FlintVec<T> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -575,6 +581,7 @@ macro_rules! impl_unary_for_arrays {
             }
         }
         impl<'a, T: Float + NextUpDown + Copy> FlintView<'a, T> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -590,6 +597,7 @@ macro_rules! impl_unary_for_arrays {
     // With a math library
     ($func:ident, library) => {
         impl<T: MathLib, const N: usize> FlintArray<T, N> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintArray<T, N> {
                 let mut lb = [T::zero(); N];
                 let mut ub = [T::zero(); N];
@@ -602,6 +610,7 @@ macro_rules! impl_unary_for_arrays {
             }
         }
         impl<T: MathLib> FlintVec<T> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -614,6 +623,7 @@ macro_rules! impl_unary_for_arrays {
             }
         }
         impl<'a, T: MathLib> FlintView<'a, T> {
+            #[doc = concat!("[`Flint::", stringify!($func), "`] of each element.")]
             pub fn $func(&self) -> FlintVec<T> {
                 let mut lb = Vec::with_capacity(self.lb.len());
                 let mut ub = Vec::with_capacity(self.ub.len());
@@ -656,6 +666,7 @@ impl_unary_for_arrays!(acos, library);
 // -----------------------------------------------------------------------
 
 impl<T: MathLib, const N: usize> FlintArray<T, N> {
+    /// [`Flint::powf`] of each element, all with the same exponent.
     pub fn powf<R: Into<Flint<T>> + Copy>(&self, exp: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -667,6 +678,7 @@ impl<T: MathLib, const N: usize> FlintArray<T, N> {
         FlintArray { lb, ub }
     }
 
+    /// [`Flint::hypot`] of each element, all with the same `other`.
     pub fn hypot<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -678,6 +690,7 @@ impl<T: MathLib, const N: usize> FlintArray<T, N> {
         FlintArray { lb, ub }
     }
 
+    /// [`Flint::log`] of each element, all with the same base.
     pub fn log<R: Into<Flint<T>> + Copy>(&self, base: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -691,6 +704,7 @@ impl<T: MathLib, const N: usize> FlintArray<T, N> {
 }
 
 impl<T: MathLib, const N: usize> FlintArray<T, N> {
+    /// [`Flint::atan2`] of each element as `y`, all with the same `x`, which is `other`.
     pub fn atan2<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintArray<T, N> {
         let mut lb = [T::zero(); N];
         let mut ub = [T::zero(); N];
@@ -704,6 +718,7 @@ impl<T: MathLib, const N: usize> FlintArray<T, N> {
 }
 
 impl<T: MathLib> FlintVec<T> {
+    /// [`Flint::powf`] of each element, all with the same exponent.
     pub fn powf<R: Into<Flint<T>> + Copy>(&self, exp: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());
@@ -715,6 +730,7 @@ impl<T: MathLib> FlintVec<T> {
         FlintVec { lb, ub }
     }
 
+    /// [`Flint::hypot`] of each element, all with the same `other`.
     pub fn hypot<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());
@@ -726,6 +742,7 @@ impl<T: MathLib> FlintVec<T> {
         FlintVec { lb, ub }
     }
 
+    /// [`Flint::log`] of each element, all with the same base.
     pub fn log<R: Into<Flint<T>> + Copy>(&self, base: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());
@@ -739,6 +756,7 @@ impl<T: MathLib> FlintVec<T> {
 }
 
 impl<T: MathLib> FlintVec<T> {
+    /// [`Flint::atan2`] of each element as `y`, all with the same `x`, which is `other`.
     pub fn atan2<R: Into<Flint<T>> + Copy>(&self, other: R) -> FlintVec<T> {
         let mut lb = Vec::with_capacity(self.lb.len());
         let mut ub = Vec::with_capacity(self.ub.len());

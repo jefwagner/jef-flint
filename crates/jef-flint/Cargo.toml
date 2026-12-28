@@ -2,10 +2,14 @@
 name = "jef-flint"
 version.workspace = true
 edition = "2024"
-authors = ["Jef Wagner <jefwagner@gmail.com>"]
+authors = ["Jef Wagner"]
 license = "MIT"
-description = "Rounded floating-point interval arithmetic library"
-publish = false
+description = "Rounded floating-point intervals with SIMD, for nightly Rust"
+repository = "https://github.com/jefwagner/jef-flint"
+readme = "README.md"
+keywords = ["interval", "floating-point", "rounding", "simd", "arithmetic"]
+categories = ["mathematics", "science"]
+exclude = ["notes.md", "survey/"]
 
 [dependencies]
 num-traits = "0.2.19"
