@@ -43,13 +43,13 @@
 | Operator | Result |
 |---|---|
 | `+ - * / **`, `pow(a, b)` | a flint array |
-| `-a`, `abs(a)` | a flint array |
+| `-a`, `+a`, `abs(a)` | a flint array; `+a` is a copy |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | a numpy array of bools; see [Comparing](../guides/comparing.md) |
 | `a @ b` | the matrix product; see `dot` below |
 | `a[key]`, `a[key] = b` | a copy of the elements, or changes them; see [Arrays](../guides/arrays.md#indexing) |
 | `len(a)`, `for x in a` | along the first axis |
 
-The other operand can be a flint, a number, a flint array or a numpy array.
+The other operand can be a flint, a number, a flint array, a numpy array, or a list or tuple.
 
 ## Reductions
 

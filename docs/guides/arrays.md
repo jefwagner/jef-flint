@@ -4,8 +4,8 @@ A `flint_array` has any number of axes up to 8. [Making flints](making.md#arrays
 
 ## Arithmetic
 
-`+ - * / **`, the comparisons and `abs` work element by element, with flints, numbers, other flint arrays and numpy
-arrays. Different shapes are combined by numpy's rules: here the second array is added to each row.
+`+ - * / **`, the comparisons and `abs` work element by element, with flints, numbers, other flint arrays, numpy
+arrays and lists. Different shapes are combined by numpy's rules: here the second array is added to each row.
 
 ```{example}
 :output:
@@ -20,8 +20,16 @@ print(a / 2 == a * 0.5)
 
 A comparison gives a numpy array of bools.
 
-A list has to become an array first, with `flint_array.from_list`. `a + [1, 2, 3]` raises `TypeError`, and
-`a == [1, 2, 3]` is just `False`, as Python does for types that don't fit together.
+A list or tuple is read as by `flint_array.from_list`, so each number keeps its own type:
+
+```{example}
+:output:
+print(a - [1, 2, 3])
+print(a == [1, 0, 3])
+print([1, 1, 1] @ a.T)
+```
+
+If `x` is a list, `x += a` adds the numbers and makes `x` a flint array. It doesn't append to the list.
 
 ## Bounds as numpy arrays
 

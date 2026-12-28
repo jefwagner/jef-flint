@@ -24,11 +24,11 @@ floats are widened; see [Making flints](../guides/making.md).
 | Operator | Result |
 |---|---|
 | `+ - * / **`, `pow(a, b)` | a flint |
-| `-a`, `abs(a)` | a flint |
+| `-a`, `+a`, `abs(a)` | a flint |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `True` or `False`; see [Comparing](../guides/comparing.md) |
 | `bool(a)`, `if a:` | the same as `a != 0` |
 
-The other operand can be anything that `flint` accepts. With an array it gives an array.
+The other operand can be anything that `flint` accepts. With an array, a list or a tuple the result is an array.
 
 ## Functions as methods
 

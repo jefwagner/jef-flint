@@ -267,7 +267,7 @@ def test_other_refused_keys():
 def test_refused_values_change_nothing():
     a, lb, ub = counting((3, 4))
     for key in ([0, 1], a > 3, ([0, 1], [0, 1]), (None, 1), np.array([True, False, True])):
-        for value in ([1, 2], "1", None, np.array([True])):
+        for value in ([1, "2"], "1", None, np.array([True])):
             with pytest.raises(TypeError):
                 a[key] = value
         with pytest.raises(ValueError, match="can't assign an array of shape"):

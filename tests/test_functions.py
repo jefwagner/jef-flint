@@ -409,7 +409,7 @@ def test_powers_of_zero_and_impossible_powers():
 def test_power_errors():
     a = flint_array.from_list([1, 2])
     for x in (flint(2), a):
-        for other in ("1", None, [1, 2], 1j):
+        for other in ("1", None, {1, 2}, 1j):
             with pytest.raises(TypeError):
                 x**other
             with pytest.raises(TypeError):
@@ -503,15 +503,6 @@ def test_unsupported_list_element_raises_type_error(item):
 def test_from_list_takes_only_lists(x):
     with pytest.raises(TypeError, match="needs a list or tuple"):
         flint_array.from_list(x)
-
-
-def test_operators_take_no_lists():
-    a = flint_array.from_list([1, 2])
-    for op in (operator.add, operator.sub, operator.mul, operator.truediv, operator.pow):
-        with pytest.raises(TypeError):
-            op(a, [1, 2])
-        with pytest.raises(TypeError):
-            op([1, 2], a)
 
 
 # ---- The module ----

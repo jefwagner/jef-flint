@@ -29,7 +29,7 @@ every test of the survey in `notes/elementary-functions.md`. From Python (3.11 a
 `jef_flint.flint` is a scalar and `jef_flint.flint_array` an n-dimensional
 array, with arithmetic, comparison, the elementary functions, and conversion
 from lists and from and to numpy, numpy's broadcasting and indexing, `sum`, `prod`,
-`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (882 tests). Both
+`mean`, `min` and `max`, `dot` and `@`, and pickling and copying (1491 tests). Both
 packages are ready for 0.1.0, but nothing is released. CI tests
 them on Linux, macOS and Windows. The documentation site is in `docs/`, and goes live when `dev`
 is merged into `main`. Next: the release; see `backlog.md` and `notes/releasing.md`.
@@ -59,7 +59,7 @@ is merged into `main`. Next: the release; see `backlog.md` and `notes/releasing.
   `test_functions.py` (elementary functions, powers and lists),
   `test_broadcast.py` (arrays of different shapes), `test_reduce.py` (`sum`,
   `prod`, `mean`, `min` and `max`), `test_select.py` (masks and integer arrays),
-  `test_matmul.py` (`@` and `dot`), `test_pickle.py` (pickles, which must keep loading,
+  `test_operand_lists.py` (lists as operands), `test_matmul.py` (`@` and `dot`), `test_pickle.py` (pickles, which must keep loading,
   and copies), `test_licenses.py`, `test_docs_examples.py` (the examples of the site and the
   README) and `test_docs_site.py` (builds the site; skipped without the docs group).
 - `THIRD-PARTY-LICENSES.md` — the licences of all the code in the wheel. After changing a
@@ -129,7 +129,7 @@ against it; use `-p` as below.
 
 ```sh
 uv sync -p 3.12            # .venv, with a development build of the module
-uv run pytest              # 878 passed, 1 skipped; rebuilds first if a Rust source changed
+uv run pytest              # 1487 passed, 1 skipped; rebuilds first if a Rust source changed
 uv run pytest ci           # 20 passed: the scripts for CI
 uv run -p 3.13 --group docs pytest tests/test_docs_site.py    # 4 passed: the site
 uv build --wheel -o target/wheels     # jef_flint-<version>-cp311-abi3-*.whl

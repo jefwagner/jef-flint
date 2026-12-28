@@ -10,7 +10,7 @@ numpy's rules. It is its own type, though, and not a numpy dtype.
 - **`==` means "could be equal",** and `<` means "certainly less"; see [Comparing](guides/comparing.md).
 - **There is one type of element,** `float64` bounds. So there is no `dtype`.
 - **Errors don't warn.** Dividing by 0 gives `[-inf, inf]`, and `sqrt(-1)` gives NaN, both silently.
-- **A list is not an array:** use `flint_array.from_list([1, 2]) + a`.
+- **A list with something other than numbers is an error,** also for `==`. For `a == ['x', 'y']` numpy gives `False` twice.
 - **A single bool is not an index.**
 
 ## What to write instead

@@ -22,11 +22,6 @@ The release comes first; see below.
 
 ## Small
 
-- `+a` raises `TypeError` for flints and arrays, although `-a` works.
-
-- `a == [1, 2]` with a list is `False`, and not an array, because `flint_array` doesn't take lists in operators. That is easy to
-  miss, since `a + [1, 2]` raises an error.
-
 - `log(1, base)` could be ±5e-324 for every base, and `log(0, base)` `[1.8e308, inf]`,
   as they are now for a base that touches 0 or 1 (`notes/arithmetic.md`, the end). That
   would leave one way to calculate `log`, but changes some bits.

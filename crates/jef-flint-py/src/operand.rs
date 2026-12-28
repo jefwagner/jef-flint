@@ -48,9 +48,11 @@ pub fn to_flint(obj: &Bound<'_, PyAny>) -> PyResult<Option<Flint<f64>>> {
 }
 
 impl Operand {
-    /// Anything that can be an operand; `None` for any other type.
+    /// Anything that can be an operand, also a list or tuple; `None` for any
+    /// other type.
     ///
-    /// Raises the errors of [`to_flint`], and those of reading a numpy array.
+    /// Raises the errors of [`to_flint`] and [`array_from_list`], and those of
+    /// reading a numpy array.
     pub fn new(obj: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
         if let Ok(array) = obj.cast::<PyFlintArray>() {
             Ok(Some(Operand::Array(array.get().data())))
@@ -60,24 +62,22 @@ impl Operand {
             let array = numpy::array_from_numbers(obj)?;
             Ok(Some(Operand::Array(Arc::new(array))))
         } else {
-            Ok(None)
+            // last, so that lists don't slow down the others
+            Ok(array_from_list(obj)?.map(Self::from_core))
         }
     }
 
-    /// An argument of a function or method, which can also be a list or tuple.
+    /// An argument of a function or method.
     ///
-    /// Raises the errors of [`Operand::new`] and [`array_from_list`], and
-    /// `TypeError` for any other type, naming `function`.
+    /// Raises the errors of [`Operand::new`], and `TypeError` for a type that
+    /// can't be an operand, naming `function`.
     pub fn from_argument(obj: &Bound<'_, PyAny>, function: &str) -> PyResult<Self> {
-        if let Some(operand) = Self::new(obj)? {
-            Ok(operand)
-        } else if let Some(array) = array_from_list(obj)? {
-            Ok(Self::from_core(array))
-        } else {
-            Err(PyTypeError::new_err(format!(
+        match Self::new(obj)? {
+            Some(operand) => Ok(operand),
+            None => Err(PyTypeError::new_err(format!(
                 "{function} needs a flint, a number, or an array or list of them, not '{}'",
                 obj.get_type().name()?
-            )))
+            ))),
         }
     }
 
@@ -204,7 +204,7 @@ pub fn matmul<'py>(
 pub fn dot<'py>(a: Operand, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let Some(other) = Operand::new(b)? else {
         return Err(PyTypeError::new_err(format!(
-            "dot() needs a flint_array or a numpy array, not '{}'",
+            "dot() needs a flint_array, a numpy array or a list, not '{}'",
             b.get_type().name()?
         )));
     };

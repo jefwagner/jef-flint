@@ -24,8 +24,10 @@ const MAX_PRINTED: usize = 100;
 /// each number, with `flint_array.from_list([1, 0.5])`, or with
 /// `flint_array.from_bounds(lb, ub)`.
 ///
-/// Arithmetic and comparison are elementwise, with numpy's broadcasting. Slices
-/// are copies: assigning to one does not change the array it came from. `a += b`
+/// Arithmetic and comparison are elementwise, with numpy's broadcasting. The other
+/// operand can be a flint, a number, a numpy array or a list.
+///
+/// Slices are copies: assigning to one does not change the array it came from. `a += b`
 /// makes a new array too, which is bigger if `b` is. `a.copy()` gives an independent
 /// copy, and arrays can be pickled.
 ///
@@ -483,6 +485,11 @@ impl PyFlintArray {
 
     // ---- Arithmetic ----
 
+    // Shares the data until one of the two is written to.
+    fn __pos__(&self) -> Self {
+        Self::new(self.data())
+    }
+
     fn __neg__(&self) -> Self {
         Self::from_core(-self.data().view())
     }
@@ -724,8 +731,8 @@ impl PyFlintArray {
         reduce(Reduction::Prod, &self.data(), options)?.into_python(py)
     }
 
-    /// The dot product with another array, or the matrix product: the same as a @ b, for
-    /// at most two dimensions.
+    /// The dot product with another array or a list, or the matrix product: the same as
+    /// a @ b, for at most two dimensions.
     ///
     /// Two arrays with one axis give a flint. The interval contains the exact result, and
     /// stays narrow however many products are added up. For stacks of matrices use @,
