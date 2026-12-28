@@ -13,12 +13,6 @@ The release comes first; see below.
 
 ## Before a release
 
-In this order:
-
-- **Documentation with Sphinx, on GitHub Pages:** reference pages from the docstrings, and text on getting started, what
-  `==` and `<` mean, coming from numpy, coming from numpy-flint, and why results stay narrow (much of that is in
-  `notes/`). Its address goes in `[project.urls]` before publishing, because those links are fixed for each version.
-  The Rust docs need nothing: docs.rs builds them.
 - **The rest of `notes/releasing.md`.**
 
 ## After the release
@@ -27,6 +21,11 @@ In this order:
   exists.
 
 ## Small
+
+- `+a` raises `TypeError` for flints and arrays, although `-a` works.
+
+- `a == [1, 2]` with a list is `False`, and not an array, because `flint_array` doesn't take lists in operators. That is easy to
+  miss, since `a + [1, 2]` raises an error.
 
 - `log(1, base)` could be ±5e-324 for every base, and `log(0, base)` `[1.8e308, inf]`,
   as they are now for a base that touches 0 or 1 (`notes/arithmetic.md`, the end). That

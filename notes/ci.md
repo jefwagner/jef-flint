@@ -8,6 +8,8 @@ What GitHub Actions runs, and how to change it. Publishing is in `notes/releasin
   x86-64 it also checks formatting (of the binding), clippy, the Rust docs, the dry run of `cargo publish`, the
   Python tests with a development build, and the scripts in `ci/`.
 - **`build.yml`** builds and tests the packages. `ci.yml` and `release.yml` call it.
+- **`docs.yml`** builds and tests the documentation site for every PR, and publishes it from `main` to
+  <https://jefwagner.github.io/jef-flint/>. The built site is an artifact of each run, `github-pages`, to download and look at.
 - **`release.yml`** publishes the Python package. PyPI and TestPyPI know it by its file name.
 
 | Platform | Runner | Compiler for the Rust tests |

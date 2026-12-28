@@ -2,6 +2,15 @@
 
 Dated history, newest first. Written by the `close-chunk` skill.
 
+## 2026-12-28: documentation site
+
+- **A site for the Python package,** with a tutorial, guides, a reference, and pages for those who come from numpy or
+  numpy-flint. All its examples are tested. It goes live with the merge into `main` on release day.
+- **`docs.yml`** builds it for every PR and publishes it.
+- **The README is shorter,** and links to the site.
+
+Tests: 878 in Python, and 4 that build the site.
+
 ## 2026-12-28: CI and publishing
 
 - **Workflows for GitHub Actions** build and test the wheels on Linux (x86-64 and ARM), macOS (Intel and

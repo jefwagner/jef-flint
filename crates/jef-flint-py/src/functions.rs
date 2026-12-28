@@ -23,7 +23,7 @@ macro_rules! docstring {
         "2 to the power x."
     };
     (expm1) => {
-        "exp(x) - 1, accurate near 0."
+        "`exp(x) - 1`, accurate also near 0."
     };
     (log) => {
         "The natural logarithm, or the logarithm to a base.\n\n\
@@ -37,7 +37,7 @@ macro_rules! docstring {
         "The logarithm to base 10. Its domain is [0, inf), with -inf at 0."
     };
     (log1p) => {
-        "log(1 + x), accurate near 0. Its domain is [-1, inf), with -inf at -1."
+        "`log(1 + x)`, accurate also near 0. Its domain is [-1, inf), with -inf at -1."
     };
     (sin) => {
         "The sine of x radians."
@@ -83,7 +83,7 @@ macro_rules! docstring {
          -pi to pi. The result is then one interval that runs past pi."
     };
     (hypot) => {
-        "The length of the vector (x, y): sqrt(x*x + y*y)."
+        "The length of the vector (x, y), `sqrt(x**2 + y**2)`."
     };
 }
 pub(crate) use docstring;
